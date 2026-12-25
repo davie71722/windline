@@ -1,4 +1,4 @@
-# 風界 WindLine：危災現場作業板
+# 風界 WindLine：新竹縣危災現場作業板
 
 化學、生物、放射、核子災害的現場研判、地圖標繪、檢核與交接輔助工具。純靜態網頁，免登入；事件紀錄只存在使用者的瀏覽器。
 
@@ -13,6 +13,7 @@
 ## 資料
 - `data/erg.json` 由 `tools/build_erg.py` 從 [NOAA CAMEO Chemicals](https://cameochemicals.noaa.gov/) 所載 ERG 2024 擷取編號、品名與距離。
 - 來源的下風距離為英里。程式換算後一律進位到 0.1 km，並同時顯示英里原值，與 ERG 公制版可能相差約 0.1 km。
+- `data/hsinchu.json`：新竹縣界與 17 處軍事用地範圍，取自 OpenStreetMap（© OpenStreetMap contributors，採 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 授權），由 `tools/build_hsinchu.py` 產生。非官方界線，可能不完整或過時。
 - `js/content.js` 的中文品名、CAS、檢核表、防護裝備說明與標示牌對應指引為自行整理，使用前應由專業人員審閱。
 - 有 10 個編號在來源頁沒有指引，因此未收錄：0190、1014、1015、1366、1370、2005、2662、3051、3053、3076。
 

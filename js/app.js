@@ -1,12 +1,12 @@
 import * as C from './core.js';
-import { ZH, PLACARDS, PPE, CHECKS, LINKS, CITIES, MARKS } from './content.js';
+import { ZH, PLACARDS, PPE, CHECKS, LINKS, CITIES, TOWNS, MARKS } from './content.js';
 const $ = s => document.querySelector(s), { esc, fmtDist } = C, L = window.L;
 const HAZ = { C: '化學', B: '生物', R: '放射', N: '核子' }, VIEWS = { assess: '研判', plot: '標繪', check: '檢核', hand: '交接' };
 const KEY = 'windline.v1';
-const blank = () => ({ haz: 'C', view: 'assess', un: null, rowKey: null, size: 'small', time: isNight() ? 'night' : 'day', fire: false, container: null, at: null, atSrc: '', wind: null, marks: [], zones: [], checks: {}, log: [], people: [], readings: [], orders: [], notes: '' });
+const blank = () => ({ haz: 'C', view: 'assess', un: null, rowKey: null, size: 'small', time: isNight() ? 'night' : 'day', fire: false, container: null, at: null, atSrc: '', wind: null, marks: [], zones: [], checks: {}, log: [], people: [], readings: [], orders: [], notes: '', camps: true });
 function isNight() { const h = new Date().getHours(); return h < 6 || h >= 18; }
 let S = blank(); try { S = { ...S, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { /* 損毀就重新開始 */ }
-let D = { guides: {}, substances: [], table1: [], table3: {} }, query = '', places = [], stations = [], mode = null;
+let D = { guides: {}, substances: [], table1: [], table3: {} }, G = { county: null, camps: [] }, query = '', places = [], stations = [], mode = null;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('無法儲存，請先匯出紀錄'); } };
 const now = () => new Date().toLocaleString('zh-TW', { hour12: false });
 const log = t => { S.log.push({ t: now(), x: t }); };
@@ -19,14 +19,34 @@ const page = u => u ? link(u, '原文') : '';
 const seg = (k, o) => `<div class="seg">${Object.entries(o).map(([v, t]) => `<button data-set="${k}" data-v="${v}" aria-pressed="${String(S[k]) === v}">${t}</button>`).join('')}</div>`;
 
 /* ---------- 地圖 ---------- */
-const map = L.map('map', { zoomControl: false }).setView([23.75, 120.95], 7);
+const map = L.map('map', { zoomControl: false });
+const home = () => G.county ? map.fitBounds(G.county, { padding: [6, 6], animate: false }) : map.setView([24.72, 121.13], 10); home();
 L.control.zoom({ position: 'bottomright' }).addTo(map); L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map);
 const nlsc = l => L.tileLayer(`https://wmts.nlsc.gov.tw/wmts/${l}/default/GoogleMapsCompatible/{z}/{y}/{x}`, { maxZoom: 20, maxNativeZoom: 19, attribution: '© 內政部國土測繪中心' });
 const bases = [['街道', L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 20, maxNativeZoom: 19, attribution: '© OpenStreetMap contributors' })], ['臺灣電子地圖', nlsc('EMAP')], ['正射影像', nlsc('PHOTO2')]];
 let bi = 0; bases[0][1].addTo(map);
 bases.forEach(([n, l]) => { let miss = 0; l.on('loading', () => { miss = 0; }).on('tileerror', () => { if (++miss === 4) toast(`${n}底圖載入失敗，可按「底圖」切換`); }); });
+const local = L.layerGroup().addTo(map);
 const layer = L.layerGroup().addTo(map), draft = L.layerGroup().addTo(map);
 let extent = null;
+function drawLocal() {
+  local.clearLayers();
+  if (G.county) L.polygon(G.county, { color: '#12332f', weight: 2, dashArray: '2 6', fill: false, interactive: false }).addTo(local);
+  if (S.camps) G.camps.forEach(c => L.polygon(c.ring, { color: '#4d5a1e', weight: 2, fillColor: '#6b7a2a', fillOpacity: .22 }).bindTooltip(`${esc(c.name)}（${c.kind}）`, { sticky: true }).addTo(local));
+  local.eachLayer(l => l.bringToBack()); $('#campbtn').setAttribute('aria-pressed', S.camps);
+}
+// 目前隔離／下風範圍；風向未知時以整圓計。
+function hazard() {
+  if (!S.at || S.haz !== 'C') return {};
+  const z = zone();
+  return { iso: z.iso && C.circle(S.at, z.iso), down: z.down && (S.wind ? C.downwindSquare(S.at, S.wind.from, z.down) : C.circle(S.at, z.down)) };
+}
+function campHits() {
+  if (!S.at) return [];
+  const h = hazard();
+  return G.camps.map(c => ({ ...c, dist: C.distToRing(S.at, c.ring), hit: C.pointIn(S.at, c.ring) ? '事故點位於範圍內' : h.iso && C.overlaps(h.iso, c.ring) ? '涉及初始隔離區' : h.down && C.overlaps(h.down, c.ring) ? '涉及下風防護區' : '' })).sort((a, b) => !!b.hit - !!a.hit || a.dist - b.dist);
+}
+const campView = () => { const l = campHits(), h = l.filter(c => c.hit); if (!l.length) return ''; return `<h2>周邊軍事用地</h2>${h.length ? `<div class="warn"><b>影響範圍涉及 ${h.length} 處</b>${h.map(c => `<br>${esc(c.name)}：${c.hit}`).join('')}<br>進入或疏散前，請經指揮官與營區聯繫窗口協調。</div>` : `<p>目前範圍未涉及已收錄的軍事用地。最近：${esc(l[0].name)}，約 ${fmtDist(l[0].dist)}。</p>`}<p class="mute">範圍取自 OpenStreetMap 公開資料，可能不完整或過時，不是官方界線。</p>`; };
 function drawMap() {
   layer.clearLayers(); extent = null; const grow = l => { l.addTo(layer); const b = l.getBounds(); extent = extent ? extent.extend(b) : L.latLngBounds(b.getSouthWest(), b.getNorthEast()); };
   const z = zone();
@@ -41,7 +61,7 @@ function drawMap() {
   $('#dial').hidden = !S.wind; if (S.wind) { $('#needle').setAttribute('transform', `rotate(${S.wind.from + 180} 30 30)`); $('#dial').setAttribute('aria-label', `${C.dirName(S.wind.from)}風 ${Math.round(S.wind.from)}°，重畫風向`); }
   $('#legend').innerHTML = !S.at ? '尚未設定事故點' : S.haz === 'C' ? `<b>${esc(nm(sub()))}</b>　隔離 ${fmtDist(z.iso)}${z.down ? `・下風 ${fmtDist(z.down, z.plus)}` : ''}<br>${S.wind ? `${C.dirName(S.wind.from)}風 ${Math.round(S.wind.from)}°` : z.down ? '風向未設定：先以全方向標示' : '風向未設定'}` : `${HAZ[S.haz]}災害・事故點已設定`;
 }
-const fit = () => { map.invalidateSize(); if (extent) map.fitBounds(extent, { padding: [45, 45], maxZoom: 17 }); else if (S.at) map.setView(S.at, 16); };
+const fit = () => { map.invalidateSize(); if (extent) map.fitBounds(extent, { padding: [45, 45], maxZoom: 17, animate: false }); else if (S.at) map.setView(S.at, 16, { animate: false }); };
 function setMode(m) { mode = m; draft.clearLayers(); $('#hint').hidden = !m; if (m) { $('#hint').innerHTML = `${esc(m.hint)} <button data-act="cancel">取消</button>${m.done ? ' <button class="main" data-act="done">完成</button>' : ''}`; } map.getContainer().style.cursor = m ? 'crosshair' : ''; }
 function setAt(at, src) { S.at = at; S.atSrc = src; stations = []; log(`事故點：${at.map(x => x.toFixed(5)).join(', ')}（${src}）`); setMode(null); render(); fit(); toast('事故點已設定'); }
 function setWind(from, speed, src) { from = ((from % 360) + 360) % 360; S.wind = { from, speed: Number.isFinite(speed) ? speed : null, src }; log(`風向：${C.dirName(from)}風 ${Math.round(from)}°，${S.wind.speed ?? '風速未知'}${S.wind.speed == null ? '' : ' m/s'}（${src}）`); render(); fit(); }
@@ -65,6 +85,7 @@ function chem() {
   <div class="dist" aria-live="polite"><div>初始隔離（半徑）<b>${fmtDist(z.iso)}</b></div><div>下風防護<b>${fmtDist(z.down, z.plus)}</b></div></div>
   <p class="mute">${esc(z.basis)} ${page(z.url)}${z.mi ? `<br>下風原始值 ${esc(z.mi)} 英里，換算後進位至 0.1 km；與 ERG 公制版可能相差約 0.1 km。` : ''}</p>${z.notes.map(n => `<p class="warn">${esc(n)}</p>`).join('')}
   ${place()}
+  ${campView()}
   <h2>風向風速</h2><p>${S.wind ? `<b>${C.dirName(S.wind.from)}風 ${Math.round(S.wind.from)}°</b>，吹向${C.dirName(S.wind.from + 180)}，${S.wind.speed == null ? '風速未知' : S.wind.speed + ' m/s'} <span class="mute">${esc(S.wind.src)}</span>` : '尚未設定。下風距離會先以全方向圓圈標示。'}</p>
   <div class="two"><label>風從幾度來<input id="wd" type="number" min="0" max="360" inputmode="numeric" value="${S.wind ? Math.round(S.wind.from) : ''}"></label><label>風速 m/s<input id="ws" type="number" min="0" step="0.1" inputmode="decimal" value="${S.wind?.speed ?? ''}"></label></div>
   <div class="row"><button class="main" data-act="wind">套用風向</button><button data-act="cwa">查氣象署測站</button></div>
@@ -77,21 +98,21 @@ const place = () => S.at ? `<p class="row place"><span class="mono grow">${S.at.
 const people = t => `<h2>${t}</h2><div class="two"><label>姓名或代號<input id="pn"></label><label>狀態<select id="ps"><option>待評估</option><option>無症狀</option><option>有症狀</option><option>已除污</option><option>已後送</option><option>失聯</option></select></label></div><button class="main" data-act="person">加入名冊</button>
   <p>共 <b>${S.people.length}</b> 人${[...new Set(S.people.map(p => p.s))].map(s => `・${s} ${S.people.filter(p => p.s === s).length}`).join('')}</p><ul class="list">${S.people.map((p, i) => `<li class="item"><span class="grow">${esc(p.n)}<small>${esc(p.t)}</small></span><span>${esc(p.s)}</span><button data-del="people" data-i="${i}">刪除</button></li>`).join('')}</ul>`;
 const links = () => `<h2>官方管道</h2><ul class="list">${LINKS[S.haz].map(l => `<li class="item">${link(l[1], l[0])}</li>`).join('')}</ul>`;
-const bio = () => `<h2>可疑物質先做這些</h2><ol><li>停止碰觸，不開啟、不搖晃、不嗅聞。</li><li>關閉空調，人員離開並關上門。</li><li>洗手，更換可能沾染的衣物並封袋。</li><li>接觸者留在指定區域，登記名冊。</li><li>通報 119 與衛生單位，由權責單位採檢。</li></ol>${people('疑似暴露人員')}${links()}`;
+const bio = () => `${campView()}<h2>可疑物質先做這些</h2><ol><li>停止碰觸，不開啟、不搖晃、不嗅聞。</li><li>關閉空調，人員離開並關上門。</li><li>洗手，更換可能沾染的衣物並封袋。</li><li>接觸者留在指定區域，登記名冊。</li><li>通報 119 與衛生單位，由權責單位採檢。</li></ol>${people('疑似暴露人員')}${links()}`;
 function radio() {
-  return `<h2>偵測紀錄</h2><div class="two"><label>劑量率 µSv/h<input id="rv" type="number" min="0" step="any" inputmode="decimal"></label><label>位置說明<input id="rn"></label></div><button class="main" data-act="reading">記錄讀值</button>
+  return `${campView()}<h2>偵測紀錄</h2><div class="two"><label>劑量率 µSv/h<input id="rv" type="number" min="0" step="any" inputmode="decimal"></label><label>位置說明<input id="rn"></label></div><button class="main" data-act="reading">記錄讀值</button>
   <ul class="list">${S.readings.map((r, i) => `<li class="item"><span class="grow"><b>${r.v} µSv/h</b> ${esc(r.n)}<small>${esc(r.t)}</small></span>${r.v >= 100 ? '<span class="tag bad">≥ 100</span>' : ''}<button data-del="readings" data-i="${i}">刪除</button></li>`).join('')}</ul>
   <p class="mute">100 µSv/h 為 IAEA 緊急應變第一線人員手冊（EPR-First Responders）所列內部警戒區的周界劑量率。國內管制值請依核安會指示。</p>
   <h2>單位換算</h2><label>量別<select id="uk">${Object.entries(C.units).map(([k, u]) => `<option value="${k}">${u.label}</option>`).join('')}</select></label><div class="two"><label>數值<input id="uv" type="number" step="any" value="1"></label><label>單位<select id="uf"></select></label></div><div id="uo" class="mono" aria-live="polite"></div>
   <h2>距離與停留時間</h2><div class="two"><label>已知劑量率 µSv/h<input class="rc" id="r1" type="number" min="0" step="any"></label><label>量測距離 m<input class="rc" id="d1" type="number" min="0" step="any"></label><label>目標距離 m<input class="rc" id="d2" type="number" min="0" step="any"></label><label>本次劑量上限 mSv<input class="rc" id="lm" type="number" min="0" step="any"></label></div><p id="ro" aria-live="polite" class="mute">填入數值後計算。</p><p class="mute">平方反比僅適用於點射源且無屏蔽；不適用於大面積污染或落塵。</p>
   <h2>防護原則</h2><p><b>時間</b>：縮短停留、輪替作業。<b>距離</b>：使用長柄工具，不徒手接觸射源。<b>屏蔽</b>：利用牆體、車體與適當材料。</p>${links()}`;
 }
-const nuke = () => `<h2>警報與官方指示</h2><label>發布單位<input id="os" placeholder="例：核安會"></label><label>指示內容（照原文）<textarea id="ox" rows="3"></textarea></label><button class="main" data-act="order">記錄指示</button><ul class="list">${S.orders.map((o, i) => `<li class="item"><span class="grow"><b>${esc(o.s)}</b> ${esc(o.x)}<small>${esc(o.t)}</small></span><button data-del="orders" data-i="${i}">刪除</button></li>`).join('')}</ul>
+const nuke = () => `${campView()}<h2>警報與官方指示</h2><label>發布單位<input id="os" placeholder="例：核安會"></label><label>指示內容（照原文）<textarea id="ox" rows="3"></textarea></label><button class="main" data-act="order">記錄指示</button><ul class="list">${S.orders.map((o, i) => `<li class="item"><span class="grow"><b>${esc(o.s)}</b> ${esc(o.x)}<small>${esc(o.t)}</small></span><button data-del="orders" data-i="${i}">刪除</button></li>`).join('')}</ul>
   <h2>掩蔽或疏散</h2><p><b>掩蔽</b>：進入堅固建物內側或地下，關閉門窗與外氣，持續收聽官方訊息。</p><p><b>疏散</b>：只依官方公布的時間、路線與集結點行動。</p>${people('人員清點')}${links()}`;
 const VIEW = {
   assess: () => `${seg('haz', HAZ)}${{ C: chem, B: bio, R: radio, N: nuke }[S.haz]()}`,
   plot: () => `<h2>事故點</h2><p>${S.at ? `<span class="mono">${S.at.map(x => x.toFixed(5)).join(', ')}</span> <span class="mute">${esc(S.atSrc)}</span><br>${link(`https://www.google.com/maps/search/?api=1&query=${S.at.join(',')}`, '在 Google 地圖開啟')}` : '尚未設定。可搜尋地址、用裝置定位，或在地圖上選點。'}</p>
-   <label>縣市<select id="city"><option value="">全臺</option>${CITIES.map(c => `<option>${c}</option>`).join('')}</select></label><label>地址或地標<input id="addr" type="search"></label><button class="main" data-act="addr">搜尋地址</button>
+   <label>縣市<select id="city"><option value="">全臺</option>${CITIES.map(c => `<option ${c === '新竹縣' ? 'selected' : ''}>${c}</option>`).join('')}</select></label><label id="townbox">鄉鎮市<select id="town"><option value="">全縣</option>${TOWNS.map(c => `<option>${c}</option>`).join('')}</select></label><label>地址或地標（可只選鄉鎮市）<input id="addr" type="search"></label><button class="main" data-act="addr">搜尋地址</button>
    <ul class="list">${places.map((p, i) => `<li><button data-act="place" data-i="${i}">${esc(p.display_name)}</button></li>`).join('')}</ul>
    <h2>新增標記</h2><label>名稱（可不填）<input id="mname"></label><div class="row">${Object.entries(MARKS).map(([k, m]) => `<button data-mark="${k}"><span style="color:${m[2]};font-weight:700">${m[0]}</span>　${m[1]}</button>`).join('')}</div>
    <ul class="list">${S.marks.map((m, i) => `<li class="item"><span class="grow">${esc(m.name || MARKS[m.k][1])}<small>${MARKS[m.k][1]}・${m.at.map(x => x.toFixed(5)).join(', ')}${S.at ? `・距事故點 ${fmtDist(C.distance(S.at, m.at))}` : ''}</small></span><button data-del="marks" data-i="${i}">刪除</button></li>`).join('')}</ul>
@@ -105,6 +126,7 @@ const VIEW = {
 function summary() {
   const s = sub(), z = zone(), l = CHECKS[S.haz], d = S.checks[S.haz] || {}, o = [`【${HAZ[S.haz]}災害交接】${now()}`, `事故點：${S.at ? S.at.map(x => x.toFixed(5)).join(', ') + `（${S.atSrc}）` : '未設定'}`];
   if (S.haz === 'C') o.push(`物質：${s ? `UN ${s.un} ${nm(s)}` : '不明'}，ERG 指引 ${s?.guide || '111'}`, `情境：${S.size === 'small' ? '小' : '大'}洩漏、${S.time === 'day' ? '白天' : '夜間'}、${S.fire ? '涉火' : '未涉火'}`, `初始隔離：${fmtDist(z.iso)}；下風防護：${fmtDist(z.down, z.plus)}（${z.basis}）`, ...z.notes.map(n => `注意：${n}`), `風：${S.wind ? `${C.dirName(S.wind.from)}風 ${Math.round(S.wind.from)}°，${S.wind.speed == null ? '風速未知' : S.wind.speed + ' m/s'}（${S.wind.src}）` : '未設定'}`);
+  const hit = campHits().filter(c => c.hit); if (hit.length) o.push(`軍事用地（OSM 公開資料，僅供參考）：${hit.map(c => `${c.name} ${c.hit}`).join('；')}`);
   if (S.people.length) o.push(`人員 ${S.people.length}：${S.people.map(p => `${p.n}（${p.s}）`).join('、')}`);
   if (S.readings.length) o.push(`輻射讀值：${S.readings.map(r => `${r.n || '未註明'} ${r.v} µSv/h`).join('；')}`);
   S.orders.forEach(x => o.push(`官方指示 ${x.t} ${x.s}：${x.x}`));
@@ -129,6 +151,7 @@ function kml() {
   const f = [], z = zone(), t = now();
   if (S.at) { f.push({ name: '事故點', desc: summary(), point: S.at });
     if (S.haz === 'C') { if (z.iso) f.push({ name: `初始隔離 ${fmtDist(z.iso)}`, desc: z.basis, style: 'iso', ring: C.circle(S.at, z.iso) }); if (z.down) f.push({ name: `下風防護 ${fmtDist(z.down, z.plus)}${S.wind ? '' : '（風向未知，全方向）'}`, desc: z.basis, style: 'down', ring: S.wind ? C.downwindSquare(S.at, S.wind.from, z.down) : C.circle(S.at, z.down) }); } }
+  campHits().filter(c => c.hit).forEach(c => f.push({ name: c.name, desc: `${c.hit}。© OpenStreetMap contributors，非官方界線`, style: 'zone', ring: c.ring }));
   S.marks.forEach(m => f.push({ name: m.name || MARKS[m.k][1], desc: MARKS[m.k][1], point: m.at })); S.zones.forEach(q => f.push({ name: q.name, desc: '自訂管制區', style: 'zone', ring: q.ring }));
   if (!f.length) return toast('地圖上還沒有可匯出的內容');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([C.buildKml(`風界 ${t}`, f)], { type: 'application/vnd.google-earth.kml+xml' })); a.download = `windline-${new Date().toISOString().slice(0, 16).replace(/\D/g, '')}.kml`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
@@ -149,7 +172,7 @@ const ACT = {
     stations = C.nearest(r.flatMap(x => x.status === 'fulfilled' ? C.parseStations(x.value) : []), S.at); if (!stations.length) toast('無法取得測站資料，請改用現場實測'); render(); $('#stations')?.scrollIntoView({ block: 'nearest' });
   },
   station(b) { const s = stations[b.dataset.i]; setWind(s.dir, s.speed, `${s.name}測站，距 ${fmtDist(s.dist)}，${s.time}`); },
-  async addr() { const q = val('addr'), c = val('city'); if (!q) return toast('請輸入地址或地標'); try {
+  async addr() { const c = val('city') + (val('city') === '新竹縣' ? val('town') : ''), q = val('addr'); if (!q && !val('town')) return toast('請輸入地址或地標'); try {
       const find = x => get(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=tw&accept-language=zh-TW&q=${encodeURIComponent(c + x)}`);
       places = await find(q); const road = q.replace(/[\d０-９一二三四五六七八九十]+(?:之\d+)?號.*$/, '');
       if (!places.length && road && road !== q) { await new Promise(r => setTimeout(r, 1100)); places = await find(road); if (places.length) toast('查無此門牌，以下只定位到道路，請再用選點修正'); }
@@ -157,13 +180,14 @@ const ACT = {
     } catch { toast('地址服務無法連線，請改用選點'); } render(); },
   place(b) { const p = places[b.dataset.i]; places = []; setAt([+p.lat, +p.lon], '地址搜尋'); },
   zcircle() { const r = $('#zr').valueAsNumber; if (!S.at) return toast('請先設定事故點'); if (!(r > 0)) return toast('請輸入半徑'); S.zones.push({ name: val('zname') || `管制圈 ${r} m`, ring: C.circle(S.at, r) }); log(`新增管制區：${S.zones.at(-1).name}`); render(); fit(); },
+  camps() { S.camps = !S.camps; save(); drawLocal(); },
   zpoly: poly, kml, help: () => $('#help').showModal(), closeHelp: () => $('#help').close(), print: () => window.print(),
   person() { if (!val('pn')) return toast('請輸入姓名或代號'); S.people.push({ n: val('pn'), s: val('ps'), t: now() }); render(); $('#pn').focus(); },
   reading() { const v = $('#rv').valueAsNumber; if (!(v >= 0)) return toast('請輸入劑量率'); S.readings.push({ v, n: val('rn'), t: now() }); log(`輻射讀值 ${v} µSv/h ${val('rn')}`); render(); },
   order() { if (!val('ox')) return toast('請輸入指示內容'); S.orders.push({ s: val('os') || '未註明', x: val('ox'), t: now() }); render(); },
   log() { if (!val('lx')) return; log(val('lx')); render(); },
   async copy() { try { await navigator.clipboard.writeText(summary()); toast('摘要已複製'); } catch { getSelection().selectAllChildren($('#sum')); toast('請長按選取文字後複製'); } },
-  reset() { if (confirm('清除本次事件的全部紀錄？此動作無法復原。')) { S = blank(); places = []; stations = []; query = ''; render(); map.setView([23.75, 120.95], 7); } },
+  reset() { if (confirm('清除本次事件的全部紀錄？此動作無法復原。')) { S = blank(); places = []; stations = []; query = ''; render(); drawLocal(); home(); } },
 };
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
@@ -175,9 +199,10 @@ document.addEventListener('click', e => {
   else if (d.del) { const [x] = S[d.del].splice(+d.i, 1); log(`刪除紀錄：${x.name || x.n || x.x || (x.k && MARKS[x.k][1]) || x.v}`); render(); }
 });
 document.addEventListener('input', e => { const t = e.target; if (t.id === 'q') { query = t.value; $('#hits').innerHTML = hitList(C.search(D, query)); } else if (t.id === 'notes') { S.notes = t.value; save(); $('#sum').textContent = summary(); } else if (t.id === 'uv') unitOut(); else if (t.classList.contains('rc')) radOut(); });
-document.addEventListener('change', e => { const t = e.target; if (t.dataset.sel) { S[t.dataset.sel] = t.value; render(); fit(); } else if (t.id === 'uk') unitList(); else if (t.id === 'uf') unitOut(); else if (t.dataset.check) { const c = S.checks[S.haz] ||= {}; if (t.checked) { c[t.dataset.check] = now(); log(`完成檢核：${CHECKS[S.haz][t.dataset.check]}`); } else { delete c[t.dataset.check]; log(`取消檢核：${CHECKS[S.haz][t.dataset.check]}`); } render(); } });
+document.addEventListener('change', e => { const t = e.target; if (t.id === 'city') { $('#townbox').hidden = t.value !== '新竹縣'; if (t.value !== '新竹縣') $('#town').value = ''; } else if (t.dataset.sel) { S[t.dataset.sel] = t.value; render(); fit(); } else if (t.id === 'uk') unitList(); else if (t.id === 'uf') unitOut(); else if (t.dataset.check) { const c = S.checks[S.haz] ||= {}; if (t.checked) { c[t.dataset.check] = now(); log(`完成檢核：${CHECKS[S.haz][t.dataset.check]}`); } else { delete c[t.dataset.check]; log(`取消檢核：${CHECKS[S.haz][t.dataset.check]}`); } render(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'addr') ACT.addr(); if (e.key === 'Escape') setMode(null); });
 const tick = () => { $('#clock').textContent = new Date().toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' }); }; tick(); setInterval(tick, 5000);
 try { D = await (await fetch('data/erg.json')).json(); const m = new Map(ZH.map(z => [z[0], z])); D.substances.forEach(s => { const z = m.get(s.un); if (z) { s.zh = z[1]; s.cas = z[2]; } }); } catch { toast('ERG 資料載入失敗'); }
-render(); if (S.at) fit();
+try { G = await (await fetch('data/hsinchu.json')).json(); } catch { toast('新竹縣圖層載入失敗'); }
+drawLocal(); render(); if (S.at) fit(); else home();
 if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('sw.js');

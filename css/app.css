@@ -42,3 +42,4 @@ header .row{flex-wrap:nowrap}header button{background:none;color:#fff;border-col
 #dial{position:absolute;z-index:500;right:10px;top:64px;width:64px;height:64px;padding:0;border-radius:50%;border:0;box-shadow:0 1px 4px #0005}#dial circle{fill:var(--card);stroke:var(--pine);stroke-width:2}#dial text{font-size:9px;text-anchor:middle;fill:var(--mute)}#dial path{fill:var(--amber)}
 dialog{border:0;border-top:6px solid var(--gold);max-width:460px;color:var(--ink);background:var(--paper)}dialog::backdrop{background:#0008}
 @media(max-width:480px){h1 small{display:none}}
+@media(max-width:480px){#tools{gap:4px}#tools button{padding:6px 7px;font-size:14px}}

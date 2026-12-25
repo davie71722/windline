@@ -39,3 +39,15 @@ test('ERG 資料完整性', () => {
   for (const z of ZH) assert.ok(by(z[0]), '中文表含 ERG 未收錄編號 ' + z.join());
   for (const s of E.substances) for (const size of ['small', 'large']) for (const time of ['day', 'night']) assert.ok(c.zoneFor(E, { substance: s, size, time }).iso > 0, s.un + size);
 });
+
+const H = JSON.parse(readFileSync(new URL('../data/hsinchu.json', import.meta.url)));
+test('多邊形重疊與距離', () => {
+  const box = (y, x, s) => [[y, x], [y, x + s], [y + s, x + s], [y + s, x]];
+  assert.ok(c.overlaps(box(0, 0, 2), box(1, 1, 2))); assert.ok(c.overlaps(box(0, 0, 9), box(3, 3, 1))); assert.ok(!c.overlaps(box(0, 0, 1), box(5, 5, 1)));
+  assert.ok(c.overlaps([[4, 0], [4, 9], [5, 9], [5, 0]], [[0, 4], [0, 5], [9, 5], [9, 4]]), '十字交叉、頂點皆不在內');
+  assert.equal(c.distToRing([0.5, 0.5], box(0, 0, 1)), 0); near(c.distToRing([0.5, 1.01], box(0, 0, 1)), 1112, 2);
+});
+test('新竹縣圖層', () => {
+  assert.equal(H.camps.length, 17); assert.ok(c.pointIn([24.8268, 121.0130], H.county), '竹北縣府'); assert.ok(!c.pointIn([25.04, 121.51], H.county), '臺北');
+  for (const k of H.camps) { assert.deepEqual(Object.keys(k), ['name', 'kind', 'ring']); assert.ok(k.ring.some(p => c.pointIn(p, H.county)), k.name); }
+});

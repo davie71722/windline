@@ -24,6 +24,30 @@ export function downwindSquare(src, windFrom, m) {
 }
 export const circle = (c, m, n = 72) => Array.from({ length: n + 1 }, (_, i) => destination(c, (i % n) * 360 / n, m));
 
+export function pointIn([y, x], ring) {
+  let c = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [a, b] = ring[i], [d, e] = ring[j];
+    if ((a > y) !== (d > y) && x < (e - b) * (y - a) / (d - a) + b) c = !c;
+  }
+  return c;
+}
+const turn = (a, b, c) => Math.sign((b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]));
+export function overlaps(p, q) {
+  if (pointIn(p[0], q) || pointIn(q[0], p)) return true;
+  for (let i = 0; i < p.length; i++) for (let j = 0; j < q.length; j++) {
+    const a = p[i], b = p[(i + 1) % p.length], c = q[j], d = q[(j + 1) % q.length];
+    if (turn(a, b, c) !== turn(a, b, d) && turn(c, d, a) !== turn(c, d, b)) return true;
+  }
+  return false;
+}
+// 點到多邊形邊界的最短距離（公尺）；點在內部則為 0。
+export function distToRing(at, ring) {
+  if (pointIn(at, ring)) return 0;
+  const k = Math.cos(rad(at[0])), f = p => [rad(p[1] - at[1]) * k * R, rad(p[0] - at[0]) * R], v = ring.map(f);
+  return Math.min(...v.map((a, i) => { const b = v[(i + 1) % v.length], dx = b[0] - a[0], dy = b[1] - a[1], n = dx * dx + dy * dy, t = n ? Math.max(0, Math.min(1, -(a[0] * dx + a[1] * dy) / n)) : 0; return Math.hypot(a[0] + t * dx, a[1] + t * dy); }));
+}
+
 const DIRS = ['北', '北北東', '東北', '東北東', '東', '東南東', '東南', '南南東', '南', '南南西', '西南', '西南西', '西', '西北西', '西北', '北北西'];
 export const dirName = d => DIRS[Math.round((((d % 360) + 360) % 360) / 22.5) % 16];
 export const windBand = ms => ms * 3.6 < 10 ? 'low' : ms * 3.6 <= 20 ? 'mod' : 'high';

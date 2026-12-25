@@ -1,16 +1,16 @@
 <!doctype html>
 <html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>風界 WindLine｜危災現場作業板</title><meta name="description" content="化學、生物、放射、核子災害的現場研判、標繪與交接輔助工具">
+<title>風界 WindLine｜新竹縣危災現場作業板</title><meta name="description" content="化學、生物、放射、核子災害的現場研判、標繪與交接輔助工具">
 <meta name="theme-color" content="#12332f"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css"><link rel="stylesheet" href="css/app.css"></head>
 <body>
-<header><h1><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 11h16a4 4 0 1 0-4-4M3 17h22a4 4 0 1 1-4 4M3 23h10"/></svg>風界<small>危災現場作業板</small></h1><div class="row"><span id="clock" class="mono"></span><button data-act="help">說明</button><button data-act="kml">KML</button></div></header>
+<header><h1><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 11h16a4 4 0 1 0-4-4M3 17h22a4 4 0 1 1-4 4M3 23h10"/></svg>風界<small>新竹縣危災現場作業板</small></h1><div class="row"><span id="clock" class="mono"></span><button data-act="help">說明</button><button data-act="kml">KML</button></div></header>
 <main>
 <section id="mapwrap" aria-label="災害地圖"><div id="map"></div>
- <div id="tools"><button data-act="locate">定位</button><button data-act="pick">選點</button><button data-act="drawWind">畫風向</button><button data-act="fit">看全區</button><button data-act="base" id="basebtn">底圖</button></div>
+ <div id="tools"><button data-act="locate">定位</button><button data-act="pick">選點</button><button data-act="drawWind">畫風向</button><button data-act="fit">看全區</button><button data-act="base" id="basebtn">底圖</button><button data-act="camps" id="campbtn" aria-pressed="true">營區</button></div>
  <div id="hint" role="status" hidden></div><div id="legend"></div>
  <button id="dial" data-act="drawWind" hidden><svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="28"/><text x="30" y="12">北</text><path id="needle" d="M30 17l7 13h-4v14h-6V30h-4z"/></svg></button></section>
 <section id="panel"><nav id="views" aria-label="作業區"></nav><div id="view"></div>
 <footer>應變輔助工具，未經機關實務驗證。實際處置以現場偵測、ERG 與 SDS 原文、作業程序及指揮官決策為準。</footer></section>
-</main><dialog id="help"><h2>怎麼用</h2><ol><li><b>設定事故點</b>：按「定位」，或按「選點」後點地圖。</li><li><b>選物質</b>：輸入 UN 編號、品名或 CAS。查不出來就維持「物質不明 111」。</li><li><b>選情境</b>：洩漏大小、日夜、是否涉火。</li><li><b>設定風向</b>：現場實測輸入、在地圖上畫，或查氣象署測站。</li><li><b>交接</b>：複製摘要，或下載 KML。</li></ol><p>紅圈是初始隔離區，橘色虛線是下風防護區。風向未設定時，橘色範圍會是整個圓。</p><p class="mute">事件紀錄只存在這臺裝置。搜尋地址與載入地圖時，位置會送往該項地圖服務。</p><button class="main" data-act="closeHelp">關閉</button></dialog><div id="toast" role="alert"></div>
+</main><dialog id="help"><h2>怎麼用</h2><ol><li><b>設定事故點</b>：按「定位」，或按「選點」後點地圖。</li><li><b>選物質</b>：輸入 UN 編號、品名或 CAS。查不出來就維持「物質不明 111」。</li><li><b>選情境</b>：洩漏大小、日夜、是否涉火。</li><li><b>設定風向</b>：現場實測輸入、在地圖上畫，或查氣象署測站。</li><li><b>交接</b>：複製摘要，或下載 KML。</li></ol><p>紅圈是初始隔離區，橘色虛線是下風防護區。風向未設定時，橘色範圍會是整個圓。橄欖色是公開地圖上的軍事用地，可按「營區」開關。</p><p class="mute">事件紀錄只存在這臺裝置。搜尋地址與載入地圖時，位置會送往該項地圖服務。</p><button class="main" data-act="closeHelp">關閉</button></dialog><div id="toast" role="alert"></div>
 <script src="vendor/leaflet/leaflet.js"></script><script type="module" src="js/app.js"></script></body></html>

@@ -19,10 +19,11 @@ R:['進入前記錄背景值並確認儀器有效','以時間、距離、屏蔽�
 N:['確認警報來源與發布時間','記錄官方指示原文，勿自行推測','執行掩蔽：入室、關閉門窗與外氣','疏散僅依官方公布路線與集結點','完成人員清點並回報未到者','碘片僅於官方指示後服用','協助長者、病患與行動不便者','定時重新確認官方最新指示'] };
 
 export const LINKS = {
-C:[['GHS 化學品全球調和制度','https://ghs.osha.gov.tw/'],['化學物質管理署','https://www.cha.gov.tw/'],['CAMEO Chemicals','https://cameochemicals.noaa.gov/'],['ERG 2024（PHMSA）','https://www.phmsa.dot.gov/training/hazmat/erg/emergency-response-guidebook-erg']],
-B:[['疾病管制署','https://www.cdc.gov.tw/'],['防疫專線 1922','tel:1922'],['緊急報案 119','tel:119']],
-R:[['核能安全委員會','https://www.nusc.gov.tw/'],['緊急報案 119','tel:119']],
-N:[['核能安全委員會','https://www.nusc.gov.tw/'],['內政部消防署','https://www.nfa.gov.tw/'],['緊急報案 119','tel:119']] };
+C:[['新竹縣政府','https://www.hsinchu.gov.tw/'],['GHS 化學品全球調和制度','https://ghs.osha.gov.tw/'],['化學物質管理署','https://www.cha.gov.tw/'],['CAMEO Chemicals','https://cameochemicals.noaa.gov/'],['ERG 2024（PHMSA）','https://www.phmsa.dot.gov/training/hazmat/erg/emergency-response-guidebook-erg']],
+B:[['新竹縣政府','https://www.hsinchu.gov.tw/'],['疾病管制署','https://www.cdc.gov.tw/'],['防疫專線 1922','tel:1922'],['緊急報案 119','tel:119']],
+R:[['新竹縣政府','https://www.hsinchu.gov.tw/'],['核能安全委員會','https://www.nusc.gov.tw/'],['緊急報案 119','tel:119']],
+N:[['新竹縣政府','https://www.hsinchu.gov.tw/'],['核能安全委員會','https://www.nusc.gov.tw/'],['內政部消防署','https://www.nfa.gov.tw/'],['緊急報案 119','tel:119']] };
 
 export const CITIES = '臺北市 新北市 桃園市 臺中市 臺南市 高雄市 基隆市 新竹市 嘉義市 新竹縣 苗栗縣 彰化縣 南投縣 雲林縣 嘉義縣 屏東縣 宜蘭縣 花蓮縣 臺東縣 澎湖縣 金門縣 連江縣'.split(' ');
+export const TOWNS = '竹北市 竹東鎮 新埔鎮 關西鎮 湖口鄉 新豐鄉 芎林鄉 橫山鄉 北埔鄉 寶山鄉 峨眉鄉 尖石鄉 五峰鄉'.split(' ');
 export const MARKS = { cmd:['指','指揮站','#17324a'], stage:['集','集結區','#2d6a4f'], decon:['除','除污區','#1d7a8c'], detect:['測','偵測點','#8a4fa3'], aid:['救','救護站','#b3261e'], other:['註','其他','#5b5b52'] };
