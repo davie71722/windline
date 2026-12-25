@@ -27,3 +27,12 @@ N:[['新竹縣政府','https://www.hsinchu.gov.tw/'],['核能安全委員會','h
 export const CITIES = '臺北市 新北市 桃園市 臺中市 臺南市 高雄市 基隆市 新竹市 嘉義市 新竹縣 苗栗縣 彰化縣 南投縣 雲林縣 嘉義縣 屏東縣 宜蘭縣 花蓮縣 臺東縣 澎湖縣 金門縣 連江縣'.split(' ');
 export const TOWNS = '竹北市 竹東鎮 新埔鎮 關西鎮 湖口鄉 新豐鄉 芎林鄉 橫山鄉 北埔鄉 寶山鄉 峨眉鄉 尖石鄉 五峰鄉'.split(' ');
 export const MARKS = { cmd:['指','指揮站','#17324a'], stage:['集','集結區','#2d6a4f'], decon:['除','除污區','#1d7a8c'], detect:['測','偵測點','#8a4fa3'], aid:['救','救護站','#b3261e'], other:['註','其他','#5b5b52'] };
+export const ROLE = { lead: '分隊帶隊官', cmd: '大隊指揮官', evac: '後送官' };
+// 檢傷分類：[名稱, 說明, 顏色, 文字色]
+export const TRIAGE = { R: ['紅', '立即', '#b3261e', '#fff'], Y: ['黃', '延遲', '#f0c419', '#16211f'], G: ['綠', '輕傷', '#2d6a4f', '#fff'], B: ['黑', '死亡／瀕死', '#222', '#fff'] };
+// 化災責任醫院由使用單位指定；等級依衛生福利部急救責任醫院名單；位置取自 OpenStreetMap。
+export const HOSPITALS = [
+  { id: 'ty', name: '東元綜合醫院', level: '重度級', at: [24.8235, 121.01378], tel: '03-552-7000' },
+  { id: 'rc', name: '仁慈醫院', level: '一般級', at: [24.90039, 121.0455], tel: '' }];
+export const OTHER_HOSPITALS = ['中國醫藥大學新竹附設醫院', '臺大醫院新竹分院（生醫竹北院區）', '新竹馬偕紀念醫院', '新竹國泰綜合醫院', '國軍新竹地區醫院'];
+export const BUREAU = { name: '新竹縣政府衛生局', tel: '03-551-8160', url: 'https://www.hcshb.gov.tw/' };

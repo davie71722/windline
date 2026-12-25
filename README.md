@@ -10,6 +10,16 @@
 - GitHub Pages：Settings → Pages → Deploy from a branch，選 `main` 與 `/ (root)`
 - 定位與離線功能需要 HTTPS
 
+## 角色與交接
+1. **分隊帶隊官**先到場操作（預設角色）。
+2. **大隊指揮官**掃描「交接」頁的 QR code 並按「接收」，畫面出現四位數確認碼。帶隊官輸入確認碼後，本機轉為唯讀。
+3. **後送官**以同樣方式接手「後送」頁，現場資料為唯讀；需要時出示回報 QR code 給指揮官更新。
+
+交接內容放在網址 `#` 之後，不會送往伺服器，但看到 QR code 的人都能讀取。人員名冊不放進 QR code。各手機之間不會自動同步。唯讀是防止誤操作，不是資安防護。
+
+## 後送
+化災責任醫院（東元、仁慈）由使用單位指定；急救責任等級、電話與位置取自公開資料，使用前請核對。登記通報衛生局後，才能加入其他醫院。
+
 ## 資料
 - `data/erg.json` 由 `tools/build_erg.py` 從 [NOAA CAMEO Chemicals](https://cameochemicals.noaa.gov/) 所載 ERG 2024 擷取編號、品名與距離。
 - 來源的下風距離為英里。程式換算後一律進位到 0.1 km，並同時顯示英里原值，與 ERG 公制版可能相差約 0.1 km。
@@ -20,4 +30,4 @@
 ## 外部服務
 地圖：OpenStreetMap、國土測繪中心。地址：Nominatim。測站風況：中央氣象署開放資料（官方公開檔案，免授權碼）。查詢時座標或地址會送往對應服務。正式大量使用前，請改用自有的圖磚與地址服務。
 
-Leaflet 採 BSD-2-Clause 授權，見 `vendor/leaflet/LICENSE`。
+Leaflet 採 BSD-2-Clause 授權，見 `vendor/leaflet/LICENSE`。qrcode-generator 採 MIT 授權，見 `vendor/qrcode/LICENSE`。
