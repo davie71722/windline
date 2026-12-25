@@ -1,0 +1,22 @@
+# 風界 WindLine：危災現場作業板
+
+化學、生物、放射、核子災害的現場研判、地圖標繪、檢核與交接輔助工具。純靜態網頁，免登入；事件紀錄只存在使用者的瀏覽器。
+
+> 應變輔助工具，未經機關實務驗證。處置以現場偵測、ERG 與 SDS 原文、作業程序及指揮官決策為準。
+
+## 執行
+- `npm start` 後開啟 http://localhost:8080
+- `npm test` 執行計算與資料測試
+- GitHub Pages：Settings → Pages → Deploy from a branch，選 `main` 與 `/ (root)`
+- 定位與離線功能需要 HTTPS
+
+## 資料
+- `data/erg.json` 由 `tools/build_erg.py` 從 [NOAA CAMEO Chemicals](https://cameochemicals.noaa.gov/) 所載 ERG 2024 擷取編號、品名與距離。
+- 來源的下風距離為英里。程式換算後一律進位到 0.1 km，並同時顯示英里原值，與 ERG 公制版可能相差約 0.1 km。
+- `js/content.js` 的中文品名、CAS、檢核表、防護裝備說明與標示牌對應指引為自行整理，使用前應由專業人員審閱。
+- 有 10 個編號在來源頁沒有指引，因此未收錄：0190、1014、1015、1366、1370、2005、2662、3051、3053、3076。
+
+## 外部服務
+地圖：OpenStreetMap、國土測繪中心。地址：Nominatim。測站風況：中央氣象署開放資料（官方公開檔案，免授權碼）。查詢時座標或地址會送往對應服務。正式大量使用前，請改用自有的圖磚與地址服務。
+
+Leaflet 採 BSD-2-Clause 授權，見 `vendor/leaflet/LICENSE`。
