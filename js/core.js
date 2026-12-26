@@ -93,27 +93,47 @@ function spillZone(data, o) {
   const s = o.substance, g = data.guides[s?.guide || '111'], out = { iso: null, down: null, plus: false, basis: '', url: null, notes: [] };
   if (!g) return { ...out, basis: '尚無 ERG 資料', notes: ['請直接查閱 ERG 原文。'] };
   const rows = s ? data.table1.filter(r => r.un === s.un) : [];
-  const row = rows.find(r => r.key === o.rowKey) || rows[0];
-  if (!row) {
+  if (!rows.length) {
     const big = o.size === 'large', notes = ['此物質未列於表 1。以上為指引的初期建議，請依現場偵測與原文擴大範圍。'];
     if (g.solidM) notes.push(`隔離距離以液體計；固體為 ${g.solidM} m。`);
     if (big && !g.largeDownM && !g.largeAllM) notes.push('指引未列大洩漏的固定下風距離，須視需要向下風側加大。');
     return { ...out, iso: Math.max(g.isolateM || 0, big && g.largeAllM || 0) || null, down: big && g.largeDownM || null, basis: `ERG 指引 ${g.id}「${big ? '大洩漏' : '立即隔離'}」`, url: g.url, notes };
   }
-  const v = row[o.size], url = `https://cameochemicals.noaa.gov/unna/${+s.un}`;
+  // 同一編號有多列（不同品名、洩漏入水等）時，未確認前採距離最大者；選了較小者則持續提醒。
+  const all = rows.map(r => ({ r, z: rowZone(data, o, r, out) })), far = all.reduce((a, b) => (b.z.down || 0) > (a.z.down || 0) ? b : a);
+  const pick = all.find(x => x.r.key === o.rowKey), z = { ...(pick || far).z }, label = r => r.water ? '洩漏入水' : r.name;
+  if (rows.length > 1) {
+    if (!pick) { z.iso = Math.max(...all.map(x => x.z.iso || 0)) || null; if (all.some(x => x.z.down !== far.z.down || x.z.iso !== far.z.iso)) z.notes = [`此編號有 ${rows.length} 種情況，尚未確認，先採距離最大的「${label(far.r)}」。確認後請在上方選擇。`, ...z.notes]; }
+    else if ((far.z.down || 0) > (z.down || 0)) z.notes = [`${far.r.water ? '遇水注意：若降雨、射水或流入水體，改採「洩漏入水」' : `若實際為「${label(far.r)}」`}，隔離 ${fmtDist(far.z.iso)}、下風 ${fmtDist(far.z.down, far.z.plus)}。`, ...z.notes];
+  }
+  return z;
+}
+function rowZone(data, o, row, out) {
+  const v = row[o.size], url = `https://cameochemicals.noaa.gov/unna/${+row.un}`;
   if (v === 'T3') {
-    const list = data.table3[s.un] || [], c = list.find(x => x.container === o.container) || list[0];
+    const list = data.table3[row.un] || [], c = list.find(x => x.container === o.container) || list[0];
     if (!c) return { ...out, basis: 'ERG 表 3', notes: ['缺少表 3 資料，請查原文。'] };
-    const t = c[o.time], bands = ['low', 'mod', 'high'];
-    const known = Number.isFinite(o.windSpeed);
+    const t = c[o.time], bands = ['low', 'mod', 'high'], known = Number.isFinite(o.windSpeed), notes = [];
     const b = known ? windBand(o.windSpeed) : bands.reduce((a, x) => t[x].m > t[a].m ? x : a);
-    return { ...out, iso: c.iso, down: t[b].m, mi: t[b].mi, plus: !!t[b].plus, basis: `ERG 表 3 · ${c.container}`, url,
-      notes: known ? [] : ['風速未知，採三種風速級距中最大的距離。'] };
+    if (!o.container && list.length > 1) notes.push(`容器尚未確認，先採距離最大的「${CONTAINER[c.container] || c.container}」。`);
+    if (!known) notes.push('風速未知，採三種風速級距中最大的距離。');
+    return { ...out, iso: c.iso, down: t[b].m, mi: t[b].mi, plus: !!t[b].plus, basis: `ERG 表 3 · ${CONTAINER[c.container] || c.container}`, url, notes };
   }
   if (!v) return { ...out, basis: 'ERG 表 1', url, notes: ['表 1 無此條件數值，請查原文。'] };
   return { ...out, iso: v.iso, down: v[o.time].m, mi: v[o.time].mi, plus: !!v[o.time].plus, basis: `ERG 表 1 · ${o.size === 'small' ? '小洩漏 ≤ 208 L' : '大洩漏 > 208 L'}`, url,
-    notes: row.water ? ['此列僅適用於洩漏入水的情況。'] : [] };
+    notes: row.water ? ['此列適用於洩漏入水的情況。'] : [] };
 }
+export const CONTAINER = { 'Rail tank car': '鐵路槽車', 'Highway tank truck or trailer': '公路槽車', 'Agricultural nurse tank': '農用槽車', 'Multiple small cylinders': '多個小鋼瓶', 'Multiple ton cylinders': '多個噸級鋼瓶', 'Multiple small cylinders or single ton cylinder': '多個小鋼瓶或單一噸級鋼瓶' };
+
+// ERG 的白天指日出到日落。以太陽高度角判定（日出日落定義 -0.833 度）。
+export function sunAltitude(ms, [lat, lng]) {
+  const d = ms / 864e5 - 10957.5, g = rad((357.529 + 0.98560028 * d) % 360), q = 280.459 + 0.98564736 * d;
+  const l = rad((q + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) % 360), e = rad(23.439 - 0.00000036 * d);
+  const ra = Math.atan2(Math.cos(e) * Math.sin(l), Math.cos(l)), dec = Math.asin(Math.sin(e) * Math.sin(l));
+  const h = rad((280.46061837 + 360.98564736629 * d + lng) % 360) - ra;
+  return deg(Math.asin(Math.sin(rad(lat)) * Math.sin(dec) + Math.cos(rad(lat)) * Math.cos(dec) * Math.cos(h)));
+}
+export const isNight = (ms, at) => sunAltitude(ms, at) < -0.833;
 
 const UNITS = {
   dose: { label: '等效劑量', u: { 'Sv': 1, 'mSv': 1e-3, 'µSv': 1e-6, 'nSv': 1e-9, 'rem': 1e-2, 'mrem': 1e-5 } },

@@ -17,7 +17,7 @@ export function evacSummary(S) {
   if (!S.pts.length && !S.bureau) return [];
   const o = [`傷患 ${S.pts.length}：${tally(S.pts)}；未除污 ${S.pts.filter(p => !p.d).length}；待送 ${S.pts.filter(p => !p.out).length}、途中 ${S.pts.filter(p => p.out && !p.in).length}、已抵達 ${S.pts.filter(p => p.in).length}`];
   S.hosp.forEach(h => { const l = S.pts.filter(p => p.h === h.id); if (l.length) o.push(`${h.name}：${tally(l)}（${l.map(p => p.id).join('、')}）`); });
-  if (S.bureau) o.push(`衛生局通報 ${S.bureau.t}，受話 ${S.bureau.who || '未註明'}：${S.bureau.x || '未註明指示'}`);
+  if (S.bureau) o.push(S.bureau.p ? `衛生局：${S.bureau.t} 起聯絡中，尚未完成通報` : `衛生局通報 ${S.bureau.t}，受話 ${S.bureau.who}：${S.bureau.x || '未註明指示'}`);
   return o;
 }
 export function hospitalNotice(S, h, substance, time) {
@@ -32,7 +32,7 @@ function patient(S, p) {
 }
 function hospital(S, h, i, hz) {
   const f = info(h), n = assigned(S, h.id), w = f && inHazard(f.at, hz);
-  return `<li class="hosp"><div class="row"><b class="grow">${esc(h.name)}</b><span class="tag">${f ? '化災責任醫院' : '衛生局指定'}</span></div>
+  return `<li class="hosp"><div class="row"><b class="grow">${esc(h.name)}</b><span class="tag">${f ? '化災責任醫院' : S.bureau && !S.bureau.p ? '衛生局指定' : '待衛生局確認'}</span></div>
    <p class="mute">${f ? `${f.level}急救責任醫院・${S.at ? `直線 ${fmtDist(distance(f.at, S.at))}` : '未設事故點'}・` : ''}<a target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(f ? f.at.join(',') : h.name)}">導航</a>${h.tel ? `・${tel(h.tel)}` : ''}</p>
    ${w ? `<p class="warn">位於${w}，送醫前先確認能否收治。</p>` : ''}${isFull(S, h) ? '<p class="warn">已達可收人數，請通報衛生局。</p>' : ''}
    <div class="two"><label>已指派 ${n} 人／可收<input type="number" min="0" inputmode="numeric" data-hosp="cap" data-i="${i}" value="${h.cap ?? ''}" placeholder="向醫院確認"></label><label>聯絡電話<input type="tel" maxlength="24" data-hosp="tel" data-i="${i}" value="${esc(h.tel)}"></label></div>
@@ -46,8 +46,8 @@ export function evacView(S, hz, note) {
   ${siteWarn(S, hz)}${all && !S.bureau ? '<p class="warn"><b>兩家責任醫院都已達可收人數。</b>請立即通報衛生局。</p>' : ''}
   <ul class="cards">${act.map(p => patient(S, p)).join('')}</ul>
   <h2>收治醫院</h2><p>優先送化災責任醫院。可收人數請先電話確認後填入。</p><ul class="cards">${S.hosp.map((h, i) => hospital(S, h, i, hz)).join('')}</ul>
-  <h2>責任醫院收不下時</h2>${S.bureau ? `<p><b>已通報衛生局</b>（${esc(S.bureau.t)}）<br>受話：${esc(S.bureau.who || '未註明')}<br>指示：${esc(S.bureau.x || '未註明')}</p><label>加入衛生局指定的醫院<input id="hn" list="hlist" maxlength="40"></label><datalist id="hlist">${OTHER_HOSPITALS.map(x => `<option value="${x}">`).join('')}</datalist><button class="main" data-act="addHosp">加入醫院</button> <button data-act="bureauUndo">重新登記通報</button>`
-    : `<p>先通報 ${BUREAU.name} ${tel(BUREAU.tel)}，再依指示送往非責任醫院。登記後才能加入其他醫院。</p><label>受話人（職稱或代號）<input id="bw" maxlength="40"></label><label>衛生局指示<textarea id="bx" rows="2" maxlength="300"></textarea></label><button class="main" data-act="bureau">登記已通報</button>`}
+  <h2>責任醫院收不下時</h2>${S.bureau ? `${S.bureau.p ? `<p class="warn"><b>通報尚未完成</b>（${esc(S.bureau.t)} 起聯絡中）。請持續聯絡 ${tel(BUREAU.tel)}，接通後按「重新登記通報」。</p>` : `<p><b>已通報衛生局</b>（${esc(S.bureau.t)}）<br>受話：${esc(S.bureau.who)}<br>指示：${esc(S.bureau.x || '未註明')}</p>`}<label>加入其他醫院<input id="hn" list="hlist" maxlength="40"></label><datalist id="hlist">${OTHER_HOSPITALS.map(x => `<option value="${x}">`).join('')}</datalist><button class="main" data-act="addHosp">加入醫院</button> <button data-act="bureauUndo">重新登記通報</button>`
+    : `<p>先通報 ${BUREAU.name} ${tel(BUREAU.tel)}，再依指示送往非責任醫院。登記後才能加入其他醫院。</p><label>受話人（職稱或代號，必填）<input id="bw" maxlength="40"></label><label>衛生局指示<textarea id="bx" rows="2" maxlength="300"></textarea></label><button class="main" data-act="bureau">登記已通報</button> <button data-act="bureauTry">聯絡不上，先標為聯絡中</button>`}
   <details><summary>送醫前確認</summary><ul><li>先除污再上車；因危急須先送時，先告知救護人員與醫院。</li><li>告知醫院物質名稱、人數與除污情形。</li><li>救護站與候車點設在上風冷區。</li><li>電話與位置取自公開資料，平時請先核對。</li></ul></details>
   <div class="row"><button data-act="copyEvac">複製後送摘要</button></div></div>`;
 }

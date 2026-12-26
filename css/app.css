@@ -51,3 +51,7 @@ button:disabled,input:disabled,select:disabled,textarea:disabled{opacity:.55;cur
 .hos{width:26px;height:26px;background:#fff;color:#b3261e;border-color:#b3261e;border-radius:5px;font-size:14px}
 .qrbox svg{display:block;width:100%;height:auto;max-width:420px;margin:auto;background:#fff}.code{font-size:52px;font-weight:700;text-align:center;letter-spacing:.12em;margin:4px 0}
 dialog{width:calc(100% - 24px);max-height:calc(100dvh - 24px);overflow:auto;padding:16px}
+.dist .none{font-size:24px}.dist small{display:block;font-size:13px;line-height:1.35}.red{color:var(--red)}
+button:disabled,input:disabled,select:disabled,textarea:disabled{opacity:1;color:#5c625f;background:#dcdcd4;border:1px dashed #7d837f}#view .tri button:disabled{filter:grayscale(1);opacity:.7}
+body[data-lock=handed] #panel{background:#e6e4da;box-shadow:inset 0 0 0 5px var(--gold)}body[data-lock=handed] #views,body[data-lock=evac] #views{border-top:4px solid var(--gold)}.ro{border:3px solid #9a6a00;background:#fdf0c8}
+body[data-lock=evac] #view:not(:has([data-area=evac])){background:#e6e4da}#upd{background:var(--gold);color:#16211f}

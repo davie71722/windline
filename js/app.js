@@ -2,15 +2,18 @@ import * as C from './core.js';
 import { qrcode } from '../vendor/qrcode/qrcode.mjs';
 import * as X from './handoff.js';
 import * as E from './evac.js';
-import { ROLE, HOSPITALS, TRIAGE, BUREAU, ZH, PLACARDS, PPE, CHECKS, LINKS, CITIES, TOWNS, MARKS } from './content.js';
+import { VERSION, ROLE, HOSPITALS, TRIAGE, BUREAU, ZH, PLACARDS, PPE, CHECKS, LINKS, CITIES, TOWNS, MARKS } from './content.js';
 const $ = s => document.querySelector(s), { esc, fmtDist } = C, L = window.L;
 const HAZ = { C: '化學', B: '生物', R: '放射', N: '核子' }, VIEWS = { assess: '研判', plot: '標繪', evac: '後送', check: '檢核', hand: '交接' };
 const KEY = 'windline.v1';
-const blank = () => ({ id: [...crypto.getRandomValues(new Uint8Array(6))].map(x => (x % 36).toString(36)).join(''), role: 'lead', lock: '', lockAt: '', recv: null, evacOut: false, evacAt: '', pts: [], hosp: HOSPITALS.map(h => ({ id: h.id, name: h.name, cap: null, tel: h.tel })), bureau: null, haz: 'C', view: 'assess', un: null, rowKey: null, size: 'small', time: isNight() ? 'night' : 'day', fire: false, container: null, at: null, atSrc: '', wind: null, marks: [], zones: [], checks: {}, log: [], people: [], readings: [], orders: [], notes: '', camps: true });
-function isNight() { const h = new Date().getHours(); return h < 6 || h >= 18; }
+const HOME = [24.83, 121.01];
+const blank = () => ({ id: [...crypto.getRandomValues(new Uint8Array(6))].map(x => (x % 36).toString(36)).join(''), role: 'lead', lock: '', lockAt: '', recv: null, evacOut: false, evacAt: '', pts: [], hosp: HOSPITALS.map(h => ({ id: h.id, name: h.name, cap: null, tel: h.tel })), bureau: null, haz: 'C', view: 'assess', un: null, rowKey: null, size: 'small', time: C.isNight(Date.now(), HOME) ? 'night' : 'day', timeAuto: true, mt: 0, recvAt: 0, repAt: 0, lockHow: '', fire: false, container: null, at: null, atSrc: '', wind: null, marks: [], zones: [], checks: {}, log: [], people: [], readings: [], orders: [], notes: '', camps: true });
 let S = blank(); try { S = { ...S, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { /* 損毀就重新開始 */ }
 let D = { guides: {}, substances: [], table1: [], table3: {} }, G = { county: null, camps: [] }, query = '', places = [], stations = [], mode = null;
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('無法儲存，請先匯出紀錄'); } };
+let lastKey = null, dataState = 'loading';
+// 事件內容有變才更新 mt，供接收 QR 時判斷新舊。
+const content = () => { const { t, x, ...k } = X.pack(S, 'cmd', 0); return JSON.stringify([k, S.people]); };
+const save = () => { const k = content(); if (lastKey !== null && k !== lastKey) S.mt = Date.now(); lastKey = k; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('無法儲存，請先匯出紀錄'); } };
 const now = () => new Date().toLocaleString('zh-TW', { hour12: false });
 const log = t => { S.log.push({ t: now(), x: t }); };
 let tt; const toast = m => { $('#toast').textContent = m; $('#toast').classList.add('on'); clearTimeout(tt); tt = setTimeout(() => $('#toast').classList.remove('on'), 3500); };
@@ -19,11 +22,12 @@ const zone = () => C.zoneFor(D, { ...S, substance: sub(), windSpeed: S.wind?.spe
 const nm = s => s ? (s.zh || s.name) : '物質不明';
 const link = (u, t) => `<a href="${esc(u)}" ${u.startsWith('http') ? 'target="_blank" rel="noopener noreferrer"' : ''}>${esc(t)}</a>`;
 const page = u => u ? link(u, '原文') : '';
-const RO = new Set('fit base camps help closeHelp kml copy print cancel done reclaim reset copyEvac notice closeQr qrRep copyLink'.split(' '));
+const RO = new Set('fit base camps help closeHelp kml copy print cancel done reclaim record retry update copyEvac notice closeQr qrRep copyLink'.split(' '));
 const locked = area => S.lock === 'handed' || (area === 'evac' ? S.evacOut : S.lock === 'evac');
 // 唯讀時只放行檢視、匯出與計算機；畫面停用與事件處理共用同一判斷。
 function allowed(el) {
   const d = el.dataset; if (d.jump || d.set === 'view' || RO.has(d.act) || el.classList.contains('rc') || ['uk', 'uf', 'uv'].includes(el.id)) return true;
+  if (d.act === 'reset') return S.lock !== 'handed'; // 已交接者可能留有唯一完整紀錄，須先取回操作權
   if (d.set === 'role') return !S.lock;
   return !el.closest('#view, #tools, #dial') || !locked(el.closest('[data-area=evac]') ? 'evac' : 'main');
 }
@@ -85,18 +89,18 @@ const poly = () => { const pts = []; setMode({ hint: '依序點選管制區邊�
 function chem() {
   const s = sub(), z = zone(), rows = s ? D.table1.filter(r => r.un === s.un) : [], t3 = s && D.table3[s.un];
   const hits = C.search(D, query);
-  return `<h2>物質</h2>${D.substances.length ? '' : '<p class="warn">ERG 資料未載入，無法判讀距離。請直接查閱原文。</p>'}
+  return `<h2>物質</h2>${dataState === 'ok' ? '' : dataState === 'loading' ? '<p class="warn"><b>ERG 資料載入中…</b> 完成前無法判讀距離。</p>' : '<p class="warn"><b>ERG 資料載入失敗，無法判讀距離。</b>請直接查閱 ERG 原文。<br><button data-act="retry">重新載入</button></p>'}
   <label>UN 編號、中英文品名、CAS、指引號、P 或 TIH<input id="q" type="search" value="${esc(query)}" autocomplete="off"></label><div id="hits">${hitList(hits)}</div>
   <div class="jump"><button data-act="unknown" aria-pressed="${!s}">物質不明 111</button><button data-jump="placard">看標示牌</button><button data-jump="ppe">防護裝備</button></div>
   <div class="row" style="margin:10px 0">${s ? `<span class="un mono">${s.un}</span>` : ''}<div class="grow"><b>${esc(nm(s))}</b><div class="mute">${s ? esc(s.name) + (s.cas ? `・CAS ${s.cas}` : '') : '使用指引 111，直到辨識出物質'}</div></div></div>
   <div class="row">${s?.tih ? '<span class="tag bad">TIH 吸入毒性</span>' : ''}${s?.p ? '<span class="tag bad">P 可能劇烈聚合</span>' : ''}<span class="tag">指引 ${s?.guide || '111'}${s?.p ? 'P' : ''}</span>${page(D.guides[s?.guide || '111']?.url)}</div>
   ${s ? `<p>安全資料：${link('https://ghs.osha.gov.tw/', 'GHS 資料庫')}・${link('https://cameochemicals.noaa.gov/unna/' + +s.un, 'CAMEO')}・${link('https://pubchem.ncbi.nlm.nih.gov/#query=' + encodeURIComponent(s.cas || s.name), 'PubChem')}<span class="mute">　現場請優先採用該產品的 SDS。</span></p>` : ''}
   <details id="placard"><summary>依危害標示找指引</summary><p class="mute">只看到標示牌、沒有編號時使用。取得 UN 編號後請改用編號查詢。</p><ul class="list">${PLACARDS.map(p => `<li class="item"><span class="sw" style="background:${p[2]}"></span><span class="grow"><b>${p[0]}</b> ${p[1]}</span><span>指引 ${p[3]}</span>${page(D.guides[p[3]]?.url)}</li>`).join('')}</ul></details>
-  <h2>洩漏情境</h2>${seg('size', { small: '小洩漏 ≤ 208 L', large: '大洩漏 > 208 L' })}${seg('time', { day: '白天', night: '夜間' })}${seg('fire', { false: '未涉火', true: '容器涉火' })}
-  ${rows.length > 1 && !S.fire ? `<label>適用品名／情況<select data-sel="rowKey">${rows.map(r => `<option value="${esc(r.key)}" ${r.key === S.rowKey ? 'selected' : ''}>${esc(r.name)}${r.water ? '（洩漏入水）' : ''}</option>`).join('')}</select></label>` : ''}
-  ${t3 && S.size === 'large' && !S.fire ? `<label>容器種類<select data-sel="container">${t3.map(c => `<option ${c.container === S.container ? 'selected' : ''}>${esc(c.container)}</option>`).join('')}</select></label>` : ''}
-  <div class="dist" aria-live="polite"><div>初始隔離（半徑）<b>${fmtDist(z.iso)}</b></div><div>下風防護<b>${fmtDist(z.down, z.plus)}</b></div></div>
-  <p class="mute">${esc(z.basis)} ${page(z.url)}${z.mi ? `<br>下風原始值 ${esc(z.mi)} 英里，換算後進位至 0.1 km；與 ERG 公制版可能相差約 0.1 km。` : ''}</p>${z.notes.map(n => `<p class="warn">${esc(n)}</p>`).join('')}
+  <h2>洩漏情境</h2>${seg('size', { small: '小洩漏 ≤ 208 L', large: '大洩漏 > 208 L' })}${seg('time', { day: '白天', night: '夜間' })}${timeNote()}${seg('fire', { false: '未涉火', true: '容器涉火' })}
+  ${rows.length > 1 ? `<label>適用品名／情況<select data-sel="rowKey"><option value="">尚未確認（採最大距離）</option>${rows.map(r => `<option value="${esc(r.key)}" ${r.key === S.rowKey ? 'selected' : ''}>${esc(r.name)}${r.water ? '（洩漏入水）' : ''}</option>`).join('')}</select></label>` : ''}
+  ${t3 && S.size === 'large' ? `<label>容器種類<select data-sel="container"><option value="">尚未確認（採最大距離）</option>${t3.map(c => `<option value="${esc(c.container)}" ${c.container === S.container ? 'selected' : ''}>${esc(C.CONTAINER[c.container] || c.container)}</option>`).join('')}</select></label>` : ''}
+  <div class="dist" aria-live="polite"><div>初始隔離（半徑）<b>${fmtDist(z.iso)}</b></div><div>下風防護${z.down ? `<b>${fmtDist(z.down, z.plus)}</b>` : '<b class="none">未列</b><small>不代表不需防護，請依偵測向下風擴大</small>'}</div></div>
+  <p class="mute">${esc(z.basis)} ${page(z.url)}${z.mi ? `<br>下風原始值 ${esc(z.mi)} 英里，換算後進位至 0.1 km；與 ERG 公制版通常差約 0.1 km，遠距離時可能到 0.3 km。` : ''}</p>${z.notes.map(n => `<p class="warn">${esc(n)}</p>`).join('')}
   ${place()}
   ${campView()}
   <h2>風向風速</h2><p>${S.wind ? `<b>${C.dirName(S.wind.from)}風 ${Math.round(S.wind.from)}°</b>，吹向${C.dirName(S.wind.from + 180)}，${S.wind.speed == null ? '風速未知' : S.wind.speed + ' m/s'} <span class="mute">${esc(S.wind.src)}</span>` : '尚未設定。下風距離會先以全方向圓圈標示。'}</p>
@@ -106,9 +110,21 @@ function chem() {
   <p class="mute">測站風況可能與現場不同，請以現場實測為準。</p>
   <h2 id="ppe">防護裝備</h2><p>成分或濃度未確認前，以最高等級防護為起點，再依偵測結果調整。</p>${Object.entries(PPE).map(([k, v]) => `<details><summary>${k} 級：${v[0]}</summary><p><b>${v[1]}</b></p><p>${v[2]}</p></details>`).join('')}<p class="mute">防護衣須依廠商滲透資料確認相容；化學防護衣一般不具防火能力。</p>`;
 }
+function timeNote() {
+  const night = C.isNight(Date.now(), S.at || HOME), off = (S.time === 'night') !== night;
+  if (off) return `<p class="warn" data-off>依日出日落，現在是<b>${night ? '夜間' : '白天'}</b>，目前使用${S.time === 'night' ? '夜間' : '白天'}距離。${S.lock ? '' : ' <button data-act="autoTime">改為依日出日落自動判定</button>'}</p>`;
+  return `<p class="mute">${S.timeAuto ? '依日出日落自動判定。' : '手動選擇。'}現在為${night ? '夜間' : '白天'}。</p>`;
+}
+// 跨過日出或日落時自動切換。正在輸入或開著對話框時延後，避免打斷操作。
+function followSun() {
+  const night = C.isNight(Date.now(), S.at || HOME), want = night ? 'night' : 'day', el = document.activeElement;
+  if (S.time === want && !$('#view [data-off]') || document.querySelector('dialog[open]') || el?.matches?.('#view input, #view textarea, #view select')) return;
+  if (S.timeAuto && !S.lock) { S.time = want; log(`日夜自動改為${night ? '夜間' : '白天'}`); render(); toast(`已${night ? '日落，改用夜間' : '日出，改用白天'}距離`); }
+  else if (S.view === 'assess' && S.haz === 'C' && !$('#view [data-off]')) render();
+}
 const hitList = h => h.length ? `<ul class="list">${h.map(s => `<li><button data-un="${s.un}"><b class="mono">${s.un}</b><span>${esc(nm(s))}<small>${esc(s.zh ? s.name : '')} 指引 ${s.guide}${s.p ? 'P' : ''}${s.tih ? '・TIH' : ''}</small></span></button></li>`).join('')}</ul>` : query ? '<p class="mute">查無資料。請核對編號，或以指引 111 處置。</p>' : '';
 const place = () => S.at ? `<p class="row place"><span class="mono grow">${S.at.map(x => x.toFixed(5)).join(', ')}</span>${link(`https://www.google.com/maps/search/?api=1&query=${S.at.join(',')}`, 'Google 地圖')}</p>` : '<p class="warn">尚未設定事故點。請按地圖上的「定位」或「選點」，或到「標繪」搜尋地址。</p>';
-const people = t => `<h2>${t}</h2><div class="two"><label>姓名或代號<input id="pn"></label><label>狀態<select id="ps"><option>待評估</option><option>無症狀</option><option>有症狀</option><option>已除污</option><option>已後送</option><option>失聯</option></select></label></div><button class="main" data-act="person">加入名冊</button>
+const people = t => `<h2>${t}</h2><div class="two"><label>代號（勿填姓名）<input id="pn" maxlength="40" placeholder="例：A-01"></label><label>狀態<select id="ps"><option>待評估</option><option>無症狀</option><option>有症狀</option><option>已除污</option><option>已後送</option><option>失聯</option></select></label></div><button class="main" data-act="person">加入名冊</button>
   <p>共 <b>${S.people.length}</b> 人${[...new Set(S.people.map(p => p.s))].map(s => `・${s} ${S.people.filter(p => p.s === s).length}`).join('')}</p><ul class="list">${S.people.map((p, i) => `<li class="item"><span class="grow">${esc(p.n)}<small>${esc(p.t)}</small></span><span>${esc(p.s)}</span><button data-del="people" data-i="${i}">刪除</button></li>`).join('')}</ul>`;
 const links = () => `<h2>官方管道</h2><ul class="list">${LINKS[S.haz].map(l => `<li class="item">${link(l[1], l[0])}</li>`).join('')}</ul>`;
 const bio = () => `${campView()}<h2>可疑物質先做這些</h2><ol><li>停止碰觸，不開啟、不搖晃、不嗅聞。</li><li>關閉空調，人員離開並關上門。</li><li>洗手，更換可能沾染的衣物並封袋。</li><li>接觸者留在指定區域，登記名冊。</li><li>通報 119 與衛生單位，由權責單位採檢。</li></ol>${people('疑似暴露人員')}${links()}`;
@@ -134,15 +150,15 @@ const VIEW = {
   evac: () => E.evacView(S, hazard(), S.evacOut ? `<div class="ro"><b>後送由後送官的手機操作</b><br>以下是 ${esc(S.evacAt || '交出時')} 的資料。掃描後送官的回報 QR code 可更新。${S.lock ? '' : '<br><button data-act="evacBack">取回後送操作</button>'}</div>` : S.role === 'evac' ? '<button class="main wide" data-act="qrRep">回報指揮官（QR code）</button>' : ''),
   check: () => { const l = CHECKS[S.haz], d = S.checks[S.haz] || {}; return `${seg('haz', HAZ)}<h2>${HAZ[S.haz]}災害檢核 ${l.filter((_, i) => d[i]).length} / ${l.length}</h2>${l.map((x, i) => `<label class="check"><input type="checkbox" data-check="${i}" ${d[i] ? 'checked' : ''}><span>${x}${d[i] ? `<br><small class="mute">${esc(d[i])}</small>` : ''}</span></label>`).join('')}`; },
   hand: () => `${S.role === 'evac' ? '<button class="main wide" data-act="qrRep">回報指揮官（QR code）</button>' : `<h2 class="noprint">用 QR code 交接</h2><div class="hand noprint"><button class="main" data-act="qrCmd">${S.role === 'cmd' ? '交接給下一任指揮官' : '交接給大隊指揮官'}</button><button data-act="qrEvac">${S.evacOut ? '更新後送官的現場資料' : '交給後送官'}</button></div>`}
-   ${S.recv ? `<details><summary>接收時的原始紀錄（唯讀，${esc(hm(S.recv.t))}）</summary><pre>${esc(S.recv.text)}</pre></details>` : ''}<h2>交接摘要</h2><pre id="sum">${esc(summary())}</pre><div class="row noprint"><button class="main" data-act="copy">複製摘要</button><button data-act="print">列印</button><button data-act="kml">下載 KML</button></div>
+   ${S.recv?.miss ? `<p class="warn">${esc(S.recv.miss)}</p>` : ''}${S.recv ? `<details><summary>接收時的原始紀錄（唯讀，${esc(hm(S.recv.t))}）</summary><pre>${esc(S.recv.text)}</pre></details>` : ''}<h2>交接摘要</h2><pre id="sum">${esc(summary())}</pre><div class="row noprint"><button class="main" data-act="copy">複製摘要</button><button data-act="print">列印</button><button data-act="kml">下載 KML</button></div>
    <label class="noprint">交接備註<textarea id="notes" rows="3">${esc(S.notes)}</textarea></label><h2 class="noprint">新增紀事</h2><div class="row noprint"><input class="grow" id="lx" aria-label="紀事內容" style="width:auto"><button data-act="log">加入</button></div>
-   <h2>時間軸</h2><ul class="list">${S.log.slice().reverse().map(l => `<li class="item"><span>${esc(l.x)}<small>${esc(l.t)}</small></span></li>`).join('')}</ul><p class="mute">紀錄只存在這臺裝置的瀏覽器，不會上傳。</p><button data-act="reset">清除本次事件</button>`,
+   <h2>時間軸</h2><ul class="list">${S.log.slice().reverse().map(l => `<li class="item"><span>${esc(l.x)}<small>${esc(l.t)}</small></span></li>`).join('')}</ul><p class="warn">紀錄只存在這臺裝置，沒有備份。交班或收隊前請下載。</p><button class="main" data-act="record">下載完整紀錄</button><button data-act="reset">清除本次事件</button>`,
 };
 function summary() {
   const s = sub(), z = zone(), l = CHECKS[S.haz], d = S.checks[S.haz] || {}, o = [`【${HAZ[S.haz]}災害交接】${now()}`, `事故點：${S.at ? S.at.map(x => x.toFixed(5)).join(', ') + `（${S.atSrc}）` : '未設定'}`];
-  if (S.haz === 'C') o.push(`物質：${s ? `UN ${s.un} ${nm(s)}` : '不明'}，ERG 指引 ${s?.guide || '111'}`, `情境：${S.size === 'small' ? '小' : '大'}洩漏、${S.time === 'day' ? '白天' : '夜間'}、${S.fire ? '涉火' : '未涉火'}`, `初始隔離：${fmtDist(z.iso)}；下風防護：${fmtDist(z.down, z.plus)}（${z.basis}）`, ...z.notes.map(n => `注意：${n}`), `風：${S.wind ? `${C.dirName(S.wind.from)}風 ${Math.round(S.wind.from)}°，${S.wind.speed == null ? '風速未知' : S.wind.speed + ' m/s'}（${S.wind.src}）` : '未設定'}`);
+  if (S.haz === 'C') o.push(`物質：${s ? `UN ${s.un} ${nm(s)}` : '不明'}，ERG 指引 ${s?.guide || '111'}`, `情境：${S.size === 'small' ? '小' : '大'}洩漏、${S.time === 'day' ? '白天' : '夜間'}、${S.fire ? '涉火' : '未涉火'}`, `初始隔離：${fmtDist(z.iso)}；下風防護：${z.down ? fmtDist(z.down, z.plus) : '指引未列，請依偵測擴大'}（${z.basis}）`, ...z.notes.map(n => `注意：${n}`), `風：${S.wind ? `${C.dirName(S.wind.from)}風 ${Math.round(S.wind.from)}°，${S.wind.speed == null ? '風速未知' : S.wind.speed + ' m/s'}（${S.wind.src}）` : '未設定'}`);
   const hit = campHits().filter(c => c.hit); if (hit.length) o.push(`軍事用地（OSM 公開資料，僅供參考）：${hit.map(c => `${c.name} ${c.hit}`).join('；')}`);
-  if (S.people.length) o.push(`人員 ${S.people.length}：${S.people.map(p => `${p.n}（${p.s}）`).join('、')}`);
+  if (S.people.length) o.push(`人員 ${S.people.length}：${[...new Set(S.people.map(p => p.s))].map(s => `${s} ${S.people.filter(p => p.s === s).length}`).join('、')}（名冊見本機完整紀錄）`);
   if (S.readings.length) o.push(`輻射讀值：${S.readings.map(r => `${r.n || '未註明'} ${r.v} µSv/h`).join('；')}`);
   o.push(...E.evacSummary(S));
   S.orders.forEach(x => o.push(`官方指示 ${x.t} ${x.s}：${x.x}`));
@@ -151,7 +167,7 @@ function summary() {
   o.push(`檢核：${l.filter((_, i) => d[i]).length}/${l.length}；未完成：${l.filter((_, i) => !d[i]).join('、') || '無'}`); if (S.notes) o.push(`備註：${S.notes}`);
   return o.join('\n');
 }
-const banner = () => S.lock === 'handed' ? `<div class="ro"><b>唯讀：已交接給大隊指揮官</b><br>${esc(S.lockAt)} 起由指揮官的手機操作。<br><button data-act="reclaim">取回操作權</button></div>`
+const banner = () => S.lock === 'handed' ? `<div class="ro"><b>唯讀：已完成交接</b><br>${esc(S.lockAt)} 起由${S.role === 'cmd' ? '下一任指揮官' : '大隊指揮官'}的手機操作。${S.lockHow === 'none' ? '<br><b class="red">這次沒有確認碼，請當面確認對方已接手。</b>' : ''}<br><button class="main" data-act="record">下載完整紀錄</button> <button data-act="reclaim">取回操作權</button></div>`
   : `<div class="roles">${seg('role', ROLE)}</div>${S.lock === 'evac' ? `<div class="ro"><b>現場資料唯讀</b>（${esc(hm(S.recv?.t || ''))} 取得）。情況改變時，請指揮官重新出示 QR code；後送頁可正常操作。</div>` : ''}`;
 function render() {
   save(); drawMap(); document.body.dataset.lock = S.lock; $('#views').innerHTML = Object.entries(VIEWS).map(([k, v]) => `<button data-set="view" data-v="${k}" aria-current="${S.view === k}">${v}</button>`).join('');
@@ -179,20 +195,21 @@ async function clip(t, ok) { try { await navigator.clipboard.writeText(t); toast
 
 /* ---------- QR 交接 ---------- */
 let offer = null, incoming = null;
-const KIND = { cmd: '交接給大隊指揮官', evac: '交給後送官', rep: '回報指揮官' };
+const kindName = k => ({ cmd: S.role === 'cmd' ? '交接給下一任指揮官' : '交接給大隊指揮官', evac: '交給後送官', rep: '回報指揮官' })[k];
 async function openQr(kind) {
   setMode(null); offer = { kind, ...await X.makeLink(S, kind, location.origin + location.pathname) };
   let svg = '<p class="warn">內容太多，無法做成 QR code。請改用「複製連結」傳給對方。</p>';
   if (offer.fits) { const q = qrcode(0, 'L'); q.addData(offer.url, 'Byte'); q.make(); svg = q.createSvgTag({ cellSize: 4, margin: 16, scalable: true }); }
   const update = kind === 'evac' && S.evacOut;
-  $('#qr').innerHTML = `<h2>${update ? '更新後送官的現場資料' : KIND[kind]}</h2><div class="qrbox">${svg}</div><p>請對方用手機相機掃描，開啟後按「接收」。</p>${kind === 'rep' || update ? '' : `<label>輸入對方畫面上的四位數確認碼<input id="hc" inputmode="numeric" maxlength="4" autocomplete="off"></label><button class="main wide" data-act="lockCode">完成交接，${kind === 'cmd' ? '本機轉為唯讀' : '後送頁轉為唯讀'}</button>`}
+  $('#qr').innerHTML = `<h2>${update ? '更新後送官的現場資料' : kindName(kind)}</h2><div class="qrbox">${svg}</div><p>請對方用手機相機掃描，開啟後按「接收」。</p>${kind === 'rep' || update ? '' : `<label>輸入對方畫面上的四位數確認碼<input id="hc" inputmode="numeric" maxlength="4" autocomplete="off"></label><button class="main wide" data-act="lockCode">完成交接，${kind === 'cmd' ? '本機轉為唯讀' : '後送頁轉為唯讀'}</button>`}
    <div class="row"><button data-act="copyLink">複製連結</button>${kind === 'rep' || update ? '' : '<button data-act="lockForce">對方無法提供確認碼</button>'}<button data-act="closeQr">關閉</button></div>
    <p class="mute">${kind !== 'rep' && offer.logs < S.log.length ? `時間軸只帶最近 ${offer.logs} 筆，完整紀錄留在本機。` : ''}${S.people.length && kind !== 'rep' ? '人員名冊可能含姓名，不會放進 QR code，請另行交付。' : ''}看到這個 QR code 的人都能讀取內容，請勿轉傳給無關人員。</p>`;
   if (!$('#qr').open) $('#qr').showModal();
 }
 function handOff(how) {
-  if (offer.kind === 'cmd') { S.lock = 'handed'; S.lockAt = now(); } else { S.evacOut = true; S.evacAt = now(); }
-  log(`${KIND[offer.kind]}完成（${how}）`); offer = null; $('#qr').close(); render(); toast('交接完成，已轉為唯讀');
+  const title = kindName(offer.kind);
+  if (offer.kind === 'cmd') { S.lock = 'handed'; S.lockAt = now(); S.lockHow = how.startsWith('確認碼') ? 'code' : 'none'; } else { S.evacOut = true; S.evacAt = now(); }
+  log(`${title}完成（${how}）`); offer = null; $('#qr').close(); render(); toast('交接完成，已轉為唯讀');
 }
 async function readHash() {
   const m = /^#h=(.+)$/.exec(location.hash); if (!m) return; history.replaceState(null, '', location.pathname + location.search);
@@ -200,16 +217,23 @@ async function readHash() {
   const { kind, state, at } = incoming, old = (Date.now() - at) / 60000, keep = S;
   if (kind === 'rep' && (incoming.id !== S.id || S.lock)) { incoming = null; return toast(S.lock ? '本機為唯讀，請用指揮官的手機掃描' : '這份回報不屬於目前事件'); }
   S = { ...blank(), ...(kind === 'rep' ? keep : {}), ...state }; if (!S.hosp.length) S.hosp = blank().hosp; incoming.text = kind === 'rep' ? E.evacSummary(S).join('\n') : summary(); S = keep;
-  $('#recv').innerHTML = `<h2>${{ cmd: '接收現場指揮交接', evac: '接收現場資料（後送官）', rep: '接收後送官回報' }[kind]}</h2><p class="${old > 30 ? 'warn' : 'mute'}">產生時間 ${esc(new Date(at).toLocaleString('zh-TW', { hour12: false }))}${old > 30 ? `，已過 ${Math.round(old)} 分鐘，請確認是否為最新` : ''}</p><pre>${esc(incoming.text || '尚無傷患')}</pre><button class="main wide" data-act="accept">接收</button><button class="wide" data-act="decline">取消</button>`;
+  // 同一事件再次接收：與上次接收、本機最後更動時間比較，較舊就擋下並要求確認。
+  const same = incoming.id === S.id, last = kind === 'cmd' ? Math.max(S.recvAt, S.mt) : kind === 'evac' ? S.recvAt : S.repAt, time = x => new Date(x).toLocaleString('zh-TW', { hour12: false });
+  incoming.stale = same && last > 0 && at <= last; incoming.again = same && kind === 'cmd';
+  const [ml, mp] = incoming.miss || [0, 0]; incoming.missText = ml || mp ? `沒有帶過來的內容：${[ml ? `較早的時間軸 ${ml} 筆` : '', mp ? `人員名冊 ${mp} 人` : ''].filter(Boolean).join('、')}。請向交出資料的人索取「完整紀錄」檔案。` : '';
+  const alert = (incoming.stale ? `<p class="warn"><b>這份資料比較舊，請勿直接接收。</b><br>QR code 產生：${esc(time(at))}<br>本機最後更新：${esc(time(last))}<br>接收會用舊資料蓋掉新資料，防護距離可能變小。</p>` : incoming.again ? '<p class="warn">本機已有這個事件，接收後會整份取代。</p>' : kind === 'rep' && !S.evacOut && S.pts.length ? '<p class="warn">本機的後送頁目前可操作，接收後，本機的傷患資料會被取代。</p>' : '') + (incoming.missText ? `<p class="warn">${esc(incoming.missText)}</p>` : '');
+  $('#recv').innerHTML = `<h2>${{ cmd: '接收現場指揮交接', evac: '接收現場資料（後送官）', rep: '接收後送官回報' }[kind]}</h2><p class="${old > 30 ? 'warn' : 'mute'}">產生時間 ${esc(new Date(at).toLocaleString('zh-TW', { hour12: false }))}${old > 30 ? `，已過 ${Math.round(old)} 分鐘，請確認是否為最新` : ''}</p>${alert}<pre>${esc(incoming.text || '尚無傷患')}</pre>${incoming.stale ? '<button class="main wide" data-act="decline">不接收，保留本機資料</button><button class="wide" data-act="accept">仍要用舊資料取代</button>' : '<button class="main wide" data-act="accept">接收</button><button class="wide" data-act="decline">取消</button>'}`;
   $('#recv').showModal();
 }
 function accept() {
-  const { kind, state, id, code, text } = incoming, same = S.id === id;
-  if (kind === 'rep') { Object.assign(S, state, { evacOut: true, evacAt: now(), view: 'evac' }); log('接收後送官回報'); incoming = null; $('#recv').close(); render(); return toast('後送資料已更新'); }
+  const { kind, state, id, code, text, at, stale, missText } = incoming, same = S.id === id;
+  if (stale && !confirm('確定用較舊的資料取代本機較新的資料？此動作無法復原。')) return;
+  if (kind === 'rep') { Object.assign(S, state, { evacOut: true, evacAt: now(), repAt: at, view: 'evac' }); log('接收後送官回報'); incoming = null; $('#recv').close(); render(); return toast('後送資料已更新'); }
   if (!same && (S.at || S.un || S.pts.length || S.people.length) && !confirm('這支手機有另一個事件的紀錄，接收後會被取代。確定接收？')) return;
   const mine = same && kind === 'evac' && S.lock === 'evac' ? { pts: S.pts, hosp: S.hosp, bureau: S.bureau, log: S.log } : {};
-  S = { ...blank(), ...state, people: same ? S.people : [], camps: S.camps, recv: { t: now(), text }, role: kind, ...mine, ...(kind === 'evac' ? { lock: 'evac', evacOut: false, view: 'evac' } : { evacAt: state.evacOut ? '交接時' : '', view: 'assess' }) };
+  S = { ...blank(), ...state, people: same ? S.people : [], camps: S.camps, recv: { t: now(), text, miss: missText }, recvAt: at, repAt: 0, mt: 0, role: kind, ...mine, ...(kind === 'evac' ? { lock: 'evac', evacOut: false, view: 'evac' } : { evacAt: state.evacOut ? '交接時' : '', view: 'assess' }) };
   if (!S.hosp.length) S.hosp = blank().hosp;
+  lastKey = content();
   log(`${ROLE[kind]}接收資料，確認碼 ${code}`); query = ''; places = []; stations = []; incoming = null; setMode(null); render(); drawLocal(); if (S.at) fit();
   $('#recv').innerHTML = `<h2>已接收</h2><p>請把確認碼告訴交出資料的人：</p><p class="code mono">${code}</p><p>${kind === 'cmd' ? '現在由這支手機操作。對方輸入確認碼後會轉為唯讀。' : '你可以開始操作後送頁；現場資料為唯讀。'}</p><button class="main wide" data-act="decline">開始使用</button>`;
 }
@@ -247,9 +271,10 @@ const ACT = {
   },
   arrive(b) { const p = pat(b); p.in = now(); log(`${p.id} 抵達醫院`); render(); },
   undo(b) { const p = pat(b); if (p.in) p.in = ''; else p.out = ''; log(`更正 ${p.id} 後送狀態`); render(); },
-  bureau() { S.bureau = { t: now(), who: val('bw'), x: val('bx') }; log(`通報${BUREAU.name}，受話 ${S.bureau.who || '未註明'}：${S.bureau.x || '未註明指示'}`); render(); },
+  bureauTry() { S.bureau = { t: now(), who: '', x: '', p: 1 }; log(`聯絡${BUREAU.name}中，尚未完成通報`); render(); },
+  bureau() { if (!val('bw')) return toast('請填受話人；聯絡不上請按「先標為聯絡中」'); S.bureau = { t: now(), who: val('bw'), x: val('bx'), p: 0 }; log(`通報${BUREAU.name}，受話 ${S.bureau.who}：${S.bureau.x || '未註明指示'}`); render(); },
   bureauUndo() { S.bureau = null; render(); },
-  addHosp() { const n = val('hn'); if (!n) return toast('請輸入醫院名稱'); if (S.hosp.some(h => h.name === n)) return toast('已在名單中'); S.hosp.push({ id: 'x' + Date.now().toString(36), name: n, cap: null, tel: '' }); log(`依衛生局指示加入 ${n}`); render(); },
+  addHosp() { const n = val('hn'); if (!n) return toast('請輸入醫院名稱'); if (S.hosp.some(h => h.name === n)) return toast('已在名單中'); S.hosp.push({ id: 'x' + Date.now().toString(36), name: n, cap: null, tel: '' }); log(S.bureau?.p ? `衛生局尚未確認，先加入 ${n}` : `依衛生局指示加入 ${n}`); render(); },
   notice(b) { const h = S.hosp[b.dataset.i], s = sub(); clip(E.hospitalNotice(S, h, s ? `UN ${s.un} ${nm(s)}` : S.haz === 'C' ? '不明' : `${HAZ[S.haz]}災害`, now()), '醫院預報已複製'); },
   copyEvac() { clip(`【後送摘要】${now()}\n${E.evacSummary(S).join('\n') || '尚無傷患'}`, '後送摘要已複製'); },
   evacBack() { if (!confirm('只有在後送官沒有接手時才取回。兩支手機同時操作會讓資料不一致。確定取回？')) return; S.evacOut = false; log('取回後送操作'); render(); },
@@ -259,19 +284,25 @@ const ACT = {
   lockCode() { const c = val('hc'); if (c !== offer.code) return toast('確認碼不符，請核對對方畫面'); handOff(`確認碼 ${c}`); },
   lockForce() { if (confirm('沒有確認碼，就無法確定對方已收到。仍要完成交接？')) handOff('未取得確認碼'); },
   accept: () => accept(), decline() { incoming = null; $('#recv').close(); },
+  autoTime() { S.timeAuto = true; S.time = C.isNight(Date.now(), S.at || HOME) ? 'night' : 'day'; log('日夜改為自動判定'); render(); fit(); },
+  record() {
+    const t = [summary(), '', '【時間軸】', ...S.log.map(l => `${l.t} ${l.x}`), '', '【人員名冊】', ...S.people.map(p => `${p.t} ${p.n} ${p.s}`), '', '【傷患】', ...S.pts.map(p => `${p.id} ${TRIAGE[p.t][0]} ${p.d ? '已除污' : '未除污'} ${S.hosp.find(h => h.id === p.h)?.name || '未指派'} ${p.v} ${p.out} ${p.in}`), ...(S.recv ? ['', `【接收時的原始紀錄 ${S.recv.t}】`, S.recv.text] : [])].join('\r\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + t], { type: 'text/plain;charset=utf-8' })); a.download = `windline-record-${S.id}-${new Date().toISOString().slice(0, 16).replace(/\D/g, '')}.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  },
+  retry: () => loadData(), update: () => location.reload(),
   zpoly: poly, kml, help: () => $('#help').showModal(), closeHelp: () => $('#help').close(), print: () => window.print(),
   person() { if (!val('pn')) return toast('請輸入姓名或代號'); S.people.push({ n: val('pn'), s: val('ps'), t: now() }); render(); $('#pn').focus(); },
   reading() { const v = $('#rv').valueAsNumber; if (!(v >= 0)) return toast('請輸入劑量率'); S.readings.push({ v, n: val('rn'), t: now() }); log(`輻射讀值 ${v} µSv/h ${val('rn')}`); render(); },
   order() { if (!val('ox')) return toast('請輸入指示內容'); S.orders.push({ s: val('os') || '未註明', x: val('ox'), t: now() }); render(); },
   log() { if (!val('lx')) return; log(val('lx')); render(); },
   async copy() { try { await navigator.clipboard.writeText(summary()); toast('摘要已複製'); } catch { getSelection().selectAllChildren($('#sum')); toast('請長按選取文字後複製'); } },
-  reset() { if (confirm('清除本次事件的全部紀錄？此動作無法復原。')) { S = blank(); places = []; stations = []; query = ''; render(); drawLocal(); home(); } },
+  reset() { if (confirm('清除本次事件的全部紀錄？此動作無法復原。\n若尚未下載完整紀錄，請先按取消。')) { S = blank(); places = []; stations = []; query = ''; render(); drawLocal(); home(); } },
 };
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.disabled) return; if (!allowed(b)) return toast('目前為唯讀'); const d = b.dataset;
   if (d.act) ACT[d.act](b);
   else if (d.jump) { const t = $('#' + d.jump); if (t.tagName === 'DETAILS') t.open = true; t.scrollIntoView({ block: 'start' }); }
-  else if (d.set) { S[d.set] = d.set === 'fire' ? d.v === 'true' : d.v; render(); if (d.set === 'role') { log(`角色切換為${ROLE[d.v]}`); S.view = d.v === 'evac' ? 'evac' : 'assess'; render(); } if (d.set === 'view' || d.set === 'role') $('#panel').scrollTop = 0; else if (S.haz === 'C') fit(); }
+  else if (d.set) { S[d.set] = d.set === 'fire' ? d.v === 'true' : d.v; if (d.set === 'time') S.timeAuto = false; render(); if (d.set === 'role') { log(`角色切換為${ROLE[d.v]}`); S.view = d.v === 'evac' ? 'evac' : 'assess'; render(); } if (d.set === 'view' || d.set === 'role') $('#panel').scrollTop = 0; else if (S.haz === 'C') fit(); }
   else if (d.un) { S.un = d.un; S.rowKey = S.container = null; query = ''; log(`物質：UN ${d.un} ${nm(sub())}`); render(); fit(); }
   else if (d.mark) { const name = val('mname'); setMode({ hint: `在地圖上點選「${MARKS[d.mark][1]}」位置。`, click: p => { S.marks.push({ k: d.mark, name, at: p }); log(`標記：${name || MARKS[d.mark][1]}`); setMode(null); render(); } }); }
   else if (d.del) { const [x] = S[d.del].splice(+d.i, 1); log(`刪除紀錄：${x.name || x.n || x.x || (x.k && MARKS[x.k][1]) || x.v}`); render(); }
@@ -282,11 +313,21 @@ document.addEventListener('change', e => { const t = e.target, d = t.dataset; if
   if (d.hosp) { const h = S.hosp[d.i]; if (d.hosp === 'cap') h.cap = t.value === '' || !(t.valueAsNumber >= 0) ? null : Math.floor(t.valueAsNumber); else h.tel = t.value.replace(/[^\d+#\- ]/g, ''); setTimeout(render); return; }
   if (t.id === 'city') { $('#townbox').hidden = t.value !== '新竹縣'; if (t.value !== '新竹縣') $('#town').value = ''; } else if (t.dataset.sel) { S[t.dataset.sel] = t.value; render(); fit(); } else if (t.id === 'uk') unitList(); else if (t.id === 'uf') unitOut(); else if (t.dataset.check) { const c = S.checks[S.haz] ||= {}; if (t.checked) { c[t.dataset.check] = now(); log(`完成檢核：${CHECKS[S.haz][t.dataset.check]}`); } else { delete c[t.dataset.check]; log(`取消檢核：${CHECKS[S.haz][t.dataset.check]}`); } render(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'addr') ACT.addr(); if (e.key === 'Escape') setMode(null); });
-const tick = () => { $('#clock').textContent = new Date().toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' }); }; tick(); setInterval(tick, 5000);
-try { D = await (await fetch('data/erg.json')).json(); const m = new Map(ZH.map(z => [z[0], z])); D.substances.forEach(s => { const z = m.get(s.un); if (z) { s.zh = z[1]; s.cas = z[2]; } }); } catch { toast('ERG 資料載入失敗'); }
-try { G = await (await fetch('data/hsinchu.json')).json(); } catch { toast('新竹縣圖層載入失敗'); }
-drawLocal(); render(); if (S.at) fit(); else home();
-await readHash(); addEventListener('hashchange', readHash);
+const tick = () => { $('#clock').textContent = new Date().toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' }); followSun(); };
+const load = async u => { const r = await fetch(u, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw Error(r.status); return r.json(); };
+async function loadData() {
+  dataState = 'loading'; render();
+  const [erg, local] = await Promise.allSettled([load('data/erg.json'), load('data/hsinchu.json')]);
+  if (erg.status === 'fulfilled') { D = erg.value; const m = new Map(ZH.map(z => [z[0], z])); D.substances.forEach(s => { const z = m.get(s.un); if (z) { s.zh = z[1]; s.cas = z[2]; } }); dataState = 'ok'; } else dataState = 'error';
+  if (local.status === 'fulfilled') G = local.value; else toast('新竹縣圖層載入失敗');
+  drawLocal(); render(); if (S.at) fit(); else home();
+}
 // 同一瀏覽器開兩個分頁時同步，避免唯讀被另一個分頁繞過。
-addEventListener('storage', e => { if (e.key === KEY && e.newValue) { S = { ...blank(), ...JSON.parse(e.newValue) }; setMode(null); render(); } });
-if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('sw.js');
+addEventListener('storage', e => { if (e.key === KEY && e.newValue) { S = { ...blank(), ...JSON.parse(e.newValue) }; lastKey = content(); setMode(null); render(); } });
+$('#ver').textContent = `版本 ${VERSION}`;
+await loadData(); tick(); setInterval(tick, 5000);
+await readHash(); addEventListener('hashchange', readHash);
+if ('serviceWorker' in navigator && isSecureContext) {
+  const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) $('#upd').hidden = false; });
+}
