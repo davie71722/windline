@@ -9,7 +9,7 @@ export const isFull = (S, h) => h.cap != null && assigned(S, h.id) >= h.cap;
 export const nextId = S => 'P-' + String(Math.max(0, ...S.pts.map(p => +p.id.slice(2) || 0)) + 1).padStart(3, '0');
 export const inHazard = (at, hz) => !at ? '' : hz.iso && pointIn(at, hz.iso) ? '初始隔離區' : hz.down && pointIn(at, hz.down) ? '下風防護區' : '';
 export function siteWarn(S, hz) {
-  const bad = S.marks.filter(m => m.k !== 'detect').map(m => [m.name || MARKS[m.k][1], inHazard(m.at, hz)]).concat(HOSPITALS.map(h => [h.name, inHazard(h.at, hz)])).filter(x => x[1] && x[0]);
+  const bad = S.marks.filter(m => m.kind !== 'detect').map(m => [m.name || MARKS[m.kind][1], inHazard(m.at, hz)]).concat(HOSPITALS.map(h => [h.name, inHazard(h.at, hz)])).filter(x => x[1] && x[0]);
   return bad.length ? `<div class="warn"><b>位置在危害範圍內</b>${bad.map(x => `<br>${esc(x[0])}：${x[1]}`).join('')}<br>救護站、集結區請移往上風冷區；醫院請先確認能否收治。</div>` : '';
 }
 const tally = l => [...ORDER].map(k => [k, l.filter(p => p.t === k).length]).filter(x => x[1]).map(([k, n]) => `${TRIAGE[k][0]} ${n}`).join('、') || '無';

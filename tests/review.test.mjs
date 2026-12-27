@@ -29,14 +29,14 @@ test('日夜依日出日落', () => {
   // 新竹：冬至約 06:37 / 17:11，夏至約 05:06 / 18:47
   assert.deepEqual(['2026-12-21T06:25', '2026-12-21T06:50', '2026-12-21T17:00', '2026-12-21T17:25', '2026-06-21T04:55', '2026-06-21T05:20', '2026-06-21T18:35', '2026-06-21T19:00'].map(n), [true, false, false, true, true, false, false, true]);
 });
-const base = () => ({ id: 'abc123', haz: 'C', un: null, size: 'small', time: 'day', timeAuto: true, marks: [], zones: [], checks: {}, readings: [], orders: [], notes: '', log: [], pts: [], hosp: [], bureau: null, people: [] });
+const base = () => ({ id: 'abc123', dev: 'aaa', term: 1, holder: 'aaa', holderRole: 'lead', evacTerm: 0, evacHolder: '', ed: {}, del: {}, haz: 'C', un: null, size: 'small', time: 'day', timeAuto: true, marks: [], zones: [], checks: [], readings: [], orders: [], notes: '', log: [], pts: [], hosp: [], bureau: null, people: [] });
 test('接收端得知沒帶過來的項目，且名冊不外流', () => {
-  const S = { ...base(), log: Array.from({ length: 20 }, () => ({ t: '', x: 'x' })), people: [{ n: '王小明', s: '有症狀', t: '' }, { n: 'B', s: '', t: '' }] }, p = h.pack(S, 'cmd', 12);
+  const S = { ...base(), log: Array.from({ length: 20 }, (_, i) => ({ k: 'aaa' + i.toString(36).padStart(3, '0'), ts: 1, t: '', x: 'x' })), people: [{ k: 'p01', ts: 1, n: '王小明', s: '有症狀', t: '' }, { k: 'p02', ts: 1, n: 'B', s: '', t: '' }] }, p = h.pack(S, 'cmd', 12);
   assert.deepEqual(h.unpack(p).miss, [8, 2]); assert.ok(!JSON.stringify(p).includes('王小明')); assert.equal(h.unpack(p).state.timeAuto, true);
 });
-test('濾除零寬與雙向控制字元', () => { const p = h.pack({ ...base(), marks: [{ k: 'cmd', name: '指\u200b揮\u202e站\u2066', at: [24, 121] }] }, 'cmd'); assert.equal(h.unpack(p).state.marks[0].name, '指揮站'); });
+test('濾除零寬與雙向控制字元', () => { const p = h.pack({ ...base(), marks: [{ k: 'aaa001', ts: 1, kind: 'cmd', name: '指\u200b揮\u202e站\u2066', at: [24, 121] }] }, 'cmd'); assert.equal(h.unpack(p).state.marks[0].name, '指揮站'); });
 test('超長回報標示為無法做成 QR', async () => {
-  const S = { ...base(), pts: Array.from({ length: 500 }, (_, i) => ({ id: `P-${i}`, t: 'R', d: false, h: Math.random().toString(36), v: Math.random().toString(36), out: '', in: '' })) }; assert.equal((await h.makeLink(S, 'rep', 'https://x/')).fits, false);
+  const S = { ...base(), pts: Array.from({ length: 500 }, (_, i) => ({ k: 'aa' + i.toString(36).padStart(4, '0'), ts: 1, id: `P-${i}`, t: 'R', d: false, h: Math.random().toString(36), v: Math.random().toString(36), out: '', in: '' })) }; assert.equal((await h.makeLink(S, 'rep', 'https://x/')).fits, false);
 });
 test('衛生局尚未聯絡上時不宣稱已通報', () => { const S = { ...base(), bureau: { t: '16:00', who: '', x: '', p: 1 } }; assert.match(ev.evacSummary(S).join(), /尚未完成通報/); assert.equal(h.unpack(h.pack(S, 'rep')).state.bureau.p, 1); });
 test('版本一致，離線快取涵蓋所有程式與資料', () => {
@@ -56,10 +56,10 @@ test('搜尋：全形、UN- 前綴、俗名、截斷提示', () => {
   assert.equal(c.halfWidth('ＵＮ１０１７　Ａ'), 'UN1017 A');
 });
 test('醫院可收人數在合理範圍內不被交接改掉', () => {
-  const S = { id: 'abc123', log: [], people: [], pts: [], bureau: null, marks: [], zones: [], checks: {}, readings: [], orders: [], notes: '', hosp: [{ id: 'ty', name: '東元', cap: 9999, tel: '03-552-7000' }, { id: 'rc', name: '仁慈', cap: 0, tel: '' }] };
+  const S = { ...base(), hosp: [{ k: 'hosty', ts: 5, id: 'ty', name: '東元', cap: 9999, tel: '03-552-7000' }, { k: 'hosrc', ts: 5, id: 'rc', name: '仁慈', cap: 0, tel: '' }] };
   assert.deepEqual(h.unpack(h.pack(S, 'cmd', 0)).state.hosp, S.hosp);
 });
 test('ZWJ 表情符號不被濾掉，雙向控制字元仍被濾掉', () => {
-  const S = { id: 'abc123', log: [], people: [], pts: [], bureau: null, marks: [], zones: [], checks: {}, readings: [], orders: [], notes: '👨\u200d👩\u200d👧 a\u202eb\u200bc', hosp: [] };
+  const S = { ...base(), notes: '👨\u200d👩\u200d👧 a\u202eb\u200bc' };
   assert.equal(h.unpack(h.pack(S, 'cmd', 0)).state.notes, '👨\u200d👩\u200d👧 abc');
 });

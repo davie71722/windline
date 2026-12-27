@@ -45,7 +45,7 @@ dialog{border:0;border-top:6px solid var(--gold);max-width:460px;color:var(--ink
 @media(max-width:480px){#tools{gap:4px}#tools button{padding:6px 7px;font-size:14px}}
 button:disabled,input:disabled,select:disabled,textarea:disabled{opacity:.55;cursor:not-allowed}
 .wide{width:100%;margin:6px 0}.hand{display:grid;grid-template-columns:1fr 1fr;gap:8px}.roles .seg{margin:0 0 12px}.roles button{padding:6px 4px;min-height:40px;font-size:15px}
-.ro{border:2px solid var(--pine);background:#e3ece8;padding:9px 12px;margin-bottom:12px}.ro button{margin-top:7px}body[data-lock=handed] #views{border-top:4px solid var(--gold)}
+.ro{border:2px solid var(--pine);background:#e3ece8;padding:9px 12px;margin-bottom:12px}.ro button{margin-top:7px}body[data-lock=none] #views{border-top:4px solid var(--gold)}
 .tri{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.tri button{flex-direction:column;border:0;padding:8px 2px;font-size:14px;line-height:1.35}.tri b{font-size:26px;line-height:1.1}
 .cards{list-style:none;padding:0;margin:8px 0}.cards>li{background:var(--card);border:1px solid var(--line);padding:10px 12px;margin-bottom:8px}.cards .pt{border-left:8px solid}.pt .row{flex-wrap:nowrap;margin-top:6px}.pt select{width:auto;flex:1;min-width:0}.pt .car{width:76px;flex:none}.pt button{flex:none}
 .hos{width:26px;height:26px;background:#fff;color:#b3261e;border-color:#b3261e;border-radius:5px;font-size:14px}
@@ -53,5 +53,6 @@ button:disabled,input:disabled,select:disabled,textarea:disabled{opacity:.55;cur
 dialog{width:calc(100% - 24px);max-height:calc(100dvh - 24px);overflow:auto;padding:16px}
 .dist .none{font-size:24px}.dist small{display:block;font-size:13px;line-height:1.35}.red{color:var(--red)}
 button:disabled,input:disabled,select:disabled,textarea:disabled{opacity:1;color:#5c625f;background:#dcdcd4;border:1px dashed #7d837f}#view .tri button:disabled{filter:grayscale(1);opacity:.7}
-body[data-lock=handed] #panel{background:#e6e4da;box-shadow:inset 0 0 0 5px var(--gold)}body[data-lock=handed] #views,body[data-lock=evac] #views{border-top:4px solid var(--gold)}.ro{border:3px solid #9a6a00;background:#fdf0c8}
+body[data-lock=none] #panel{background:#e6e4da;box-shadow:inset 0 0 0 5px var(--gold)}body[data-lock=none] #views,body[data-lock=evac] #views{border-top:4px solid var(--gold)}.ro{border:3px solid #9a6a00;background:#fdf0c8}
 body[data-lock=evac] #view:not(:has([data-area=evac])){background:#e6e4da}#upd{background:var(--gold);color:#16211f}
+#qr{max-width:min(96vw,760px);padding:10px}#qr .qrbox svg{max-width:min(94vw,78vh)}#qr h2{margin:2px 0 6px}

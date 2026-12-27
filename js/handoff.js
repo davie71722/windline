@@ -1,7 +1,9 @@
 // 交接資料的打包、壓縮與驗證。資料放在網址 # 之後，瀏覽器不會把它送往伺服器。
 // 掃描到的內容一律視為不可信，unpack 只放行符合格式的欄位。
+// 內容是完整的一份紀錄：接收端以 js/sync.js 合併，不是整份覆蓋。
 import { circle } from './core.js';
-import { MARKS, CHECKS, TRIAGE } from './content.js';
+import { MARKS, CHECKS, TRIAGE, HAZ } from './content.js';
+import { FIELDS, tstr } from './sync.js';
 
 const b64 = u => { let s = ''; for (const b of u) s += String.fromCharCode(b); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 const unb64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
@@ -22,43 +24,77 @@ export async function decode(s) {
 // 四位數確認碼：由交接內容算出，接收方看得到，代表對方確實收到同一份內容。
 export function confirmCode(s) { let h = 2166136261; for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return String((h >>> 0) % 10000).padStart(4, '0'); }
 
-const r5 = p => p.map(x => +x.toFixed(5)), HAZ = 'CBRN', ROLES = ['cmd', 'evac', 'rep'];
-const evacPart = S => ({ q: S.pts.map(p => [p.id, p.t, p.d ? 1 : 0, p.h, p.v, p.out, p.in]), H: S.hosp.map(h => [h.id, h.name, h.cap, h.tel]), b: S.bureau });
+const r5 = p => p.map(x => +x.toFixed(5));
+
+// 每個集合的欄位順序；前兩欄固定是唯一鍵與時間戳。人員名冊可能含姓名，不放進 QR code。
+const COLS = {
+  marks: [m => [m.kind, m.name, ...r5(m.at)], a => ({ kind: a[0], name: str(a[1], 60), at: pt([a[2], a[3]]) })],
+  zones: [z => z.r ? [z.name, r5(z.c), z.r] : [z.name, z.ring.map(r5)], a => { const name = str(a[0], 60) || '管制區', c = pt(a[1]), r = num(a[2], 1, 200000); if (c && r) return { name, c, r, ring: circle(c, r) }; const ring = list(a[1], 300).map(pt).filter(Boolean); return ring.length > 2 ? { name, ring } : null; }],
+  readings: [r => [r.v, r.n], (a, ts) => num(a[0], 0, 1e12) == null ? null : ({ v: a[0], n: str(a[1], 60), t: tstr(ts) })],
+  orders: [o => [o.s, o.x], (a, ts) => ({ s: str(a[0], 60), x: str(a[1], 1000), t: tstr(ts) })],
+  log: [l => [l.x], (a, ts) => ({ t: tstr(ts), x: str(a[0], 300) })],
+  pts: [p => [p.id, p.t, p.d ? 1 : 0, p.h, p.v, p.out, p.in], a => str(a[0], 12) ? ({ id: str(a[0], 12), t: Object.hasOwn(TRIAGE, a[1]) ? a[1] : 'Y', d: a[2] === 1, h: str(a[3], 40), v: str(a[4], 20), out: str(a[5], 24), in: str(a[6], 24) }) : null],
+  hosp: [h => [h.id, h.name, h.cap, h.tel], a => str(a[0], 40) && str(a[1], 40) ? ({ id: str(a[0], 40), name: str(a[1], 40), cap: num(a[2], 0, 9999), tel: str(a[3], 24).replace(/[^\d+#\- ]/g, '') }) : null],
+  checks: [c => [c.haz, c.i], (a, ts) => Object.hasOwn(CHECKS, a[0]) && CHECKS[a[0]][a[1]] ? ({ haz: a[0], i: a[1], t: tstr(ts) }) : null],
+};
+const KEY = /^[a-z0-9]{3}[a-z0-9]{1,8}$|^[CBRN]-\d{1,2}$/;
+
+// 時間戳有九位數，改存相對於 b 的差值可讓 QR 明顯變小。0 代表「未曾修改」，原樣保留。
+const relOut = (ts, b) => ts ? ts - b + 1 : 0;
+const relIn = (v, b) => v ? v - 1 + b : 0;
 export function pack(S, kind, logs = 12) {
-  if (kind === 'rep') return { v: 1, k: kind, i: S.id, t: Date.now(), ...evacPart(S) };
-  return { v: 1, k: kind, i: S.id, t: Date.now(), z: S.haz, u: S.un, y: S.rowKey, s: S.size === 'small' ? 0 : 1, m: S.time === 'day' ? 0 : 1, g: S.timeAuto ? 1 : 0, x: [Math.max(0, S.log.length - logs), (S.people || []).length], f: S.fire ? 1 : 0, c: S.container,
-    a: S.at && r5(S.at), A: S.atSrc, w: S.wind && [Math.round(S.wind.from), S.wind.speed, S.wind.src],
-    M: S.marks.map(m => [m.k, m.name, ...r5(m.at)]), Z: S.zones.map(z => z.r ? [z.name, r5(z.c), z.r] : [z.name, z.ring.map(r5)]),
-    C: Object.entries(S.checks).map(([k, v]) => [k, Object.entries(v)]).filter(x => x[1].length),
-    r: S.readings.map(r => [r.v, r.n, r.t]), o: S.orders.map(o => [o.s, o.x, o.t]), n: S.notes, l: logs ? S.log.slice(-logs).map(l => [l.t, l.x]) : [], e: S.evacOut ? 1 : 0, ...evacPart(S) };
+  const cut = { log: logs };
+  const take = c => { const l = S[c] || []; return cut[c] !== undefined ? (cut[c] ? l.slice(-cut[c]) : []) : l; };
+  const all = Object.keys(COLS).flatMap(c => take(c).map(x => x.ts).filter(Boolean));
+  const b = all.length ? Math.min(...all) : 0;
+  const cols = Object.fromEntries(Object.entries(COLS).map(([c, [enc]]) => [c, take(c).map(x => [x.k, relOut(x.ts, b), ...enc(x)])]));
+  return { v: 2, k: kind, i: S.id, t: Date.now(), b, d: S.dev, T: S.term, H: S.holder, R: S.holderRole, eT: S.evacTerm, eH: S.evacHolder,
+    g: kind === 'cmd' || kind === 'evac' ? 1 : 0, gT: kind === 'cmd' ? (S.term || 1) + 1 : 0, gE: kind === 'evac' ? (S.evacTerm || 0) + 1 : 0, E: S.ed, X: S.del, x: [Math.max(0, S.log.length - logs), (S.people || []).length],
+    F: Object.fromEntries(FIELDS.map(f => [f, S[f] ?? null])), ...cols };
 }
 
 const str = (x, n = 120) => typeof x === 'string' ? x.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b-\u200c\u200e-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, '').slice(0, n) : '';
 const num = (x, a, b) => typeof x === 'number' && Number.isFinite(x) && x >= a && x <= b ? x : null;
 const list = (x, n) => Array.isArray(x) ? x.filter(Array.isArray).slice(0, n) : [];
 const pt = x => Array.isArray(x) && num(x[0], -85, 85) != null && num(x[1], -180, 180) != null ? [x[0], x[1]] : null;
-const evacIn = o => ({
-  pts: list(o.q, 500).map(q => ({ id: str(q[0], 12), t: Object.hasOwn(TRIAGE, q[1]) ? q[1] : 'Y', d: q[2] === 1, h: str(q[3], 40), v: str(q[4], 20), out: str(q[5], 24), in: str(q[6], 24) })).filter(p => p.id),
-  hosp: list(o.H, 30).map(h => ({ id: str(h[0], 40), name: str(h[1], 40), cap: num(h[2], 0, 99999), tel: str(h[3], 24).replace(/[^\d+#\- ]/g, '') })).filter(h => h.id && h.name),
-  bureau: o.b && typeof o.b === 'object' ? { t: str(o.b.t, 24), who: str(o.b.who, 40), x: str(o.b.x, 300), p: o.b.p === 1 ? 1 : 0 } : null,
-});
+const ts = x => num(x, 0, 4e9) ?? 0;
+const dev = x => typeof x === 'string' && /^[a-z0-9]{3,4}$/.test(x) ? x : '';
+const map = (o, ok, n) => o && typeof o === 'object' && !Array.isArray(o) ? Object.fromEntries(Object.entries(o).filter(([k, v]) => ok(k) && ts(v)).slice(0, n)) : {};
+
 export function unpack(o) {
-  if (!o || o.v !== 1 || !ROLES.includes(o.k) || !/^[a-z0-9]{6}$/.test(o.i)) throw Error('不是風界的交接資料');
-  const head = { kind: o.k, id: o.i, at: num(o.t, 1.6e12, 4e12) || 0 };
-  if (o.k === 'rep') return { ...head, state: evacIn(o) };
-  const w = Array.isArray(o.w) ? o.w : null;
+  if (!o || o.v !== 2 || !['cmd', 'evac', 'rep', 'sync'].includes(o.k) || !/^[a-z0-9]{6}$/.test(o.i)) throw Error('不是風界的交接資料');
+  const F = o.F && typeof o.F === 'object' && !Array.isArray(o.F) ? o.F : {};
+  const w = Array.isArray(F.wind) ? F.wind : F.wind && typeof F.wind === 'object' ? [F.wind.from, F.wind.speed, F.wind.src] : null;
+  const state = {
+    id: o.i, dev: dev(o.d), term: num(o.T, 1, 1e6) || 1, holder: dev(o.H), holderRole: ['lead', 'cmd', 'evac'].includes(o.R) ? o.R : 'cmd',
+    evacTerm: num(o.eT, 0, 1e6) || 0, evacHolder: dev(o.eH), ed: map(o.E, k => FIELDS.includes(k), 40), del: map(o.X, k => KEY.test(k), 3000),
+    haz: Object.hasOwn(HAZ, F.haz) ? F.haz : 'C', un: /^\d{4}$/.test(F.un) ? F.un : null, rowKey: str(F.rowKey, 12) || null, container: str(F.container, 80) || null,
+    size: F.size === 'large' ? 'large' : 'small', time: F.time === 'night' ? 'night' : 'day', timeAuto: F.timeAuto !== false, fire: !!F.fire,
+    at: pt(F.at), atSrc: str(F.atSrc), windAt: num(F.windAt, 0, 4e12) || 0, notes: str(F.notes, 2000),
+    wind: w && num(w[0], 0, 360) != null ? { from: w[0], speed: num(w[1], 0, 120), src: str(w[2]) } : null,
+    bureau: F.bureau && typeof F.bureau === 'object' && !Array.isArray(F.bureau) ? { t: str(F.bureau.t, 24), who: str(F.bureau.who, 40), x: str(F.bureau.x, 300), p: F.bureau.p === 1 ? 1 : 0 } : null,
+    people: [],
+  };
+  const base = num(o.b, 0, 4e9) || 0;
+  for (const [c, [, dec]] of Object.entries(COLS)) {
+    const seen = new Set();
+    state[c] = list(o[c], 600).map(a => {
+      const tv = num(a[1], 0, 4e9); if (!KEY.test(a[0]) || tv === null || seen.has(a[0])) return null; seen.add(a[0]);
+      const ts = relIn(tv, base);
+      const v = dec(a.slice(2), ts); if (!v || (c === 'marks' && !(Object.hasOwn(MARKS, v.kind) && v.at))) return null;
+      return { k: a[0], ts, ...v };
+    }).filter(Boolean);
+  }
   const miss = Array.isArray(o.x) ? [num(o.x[0], 0, 1e6) || 0, num(o.x[1], 0, 1e6) || 0] : [0, 0];
-  return { ...head, miss, state: {
-    id: o.i, haz: HAZ.includes(o.z) && o.z ? o.z[0] : 'C', un: /^\d{4}$/.test(o.u) ? o.u : null, rowKey: str(o.y, 12) || null, size: o.s ? 'large' : 'small', time: o.m ? 'night' : 'day', timeAuto: o.g === 1, fire: !!o.f, container: str(o.c, 80) || null,
-    at: pt(o.a), atSrc: str(o.A), wind: w && num(w[0], 0, 360) != null ? { from: w[0], speed: num(w[1], 0, 120), src: str(w[2]) } : null,
-    marks: list(o.M, 200).filter(m => Object.hasOwn(MARKS, m[0]) && pt([m[2], m[3]])).map(m => ({ k: m[0], name: str(m[1], 60), at: [m[2], m[3]] })),
-    zones: list(o.Z, 50).map(z => { const name = str(z[0], 60) || '管制區', c = pt(z[1]), r = num(z[2], 1, 200000); if (c && r) return { name, c, r, ring: circle(c, r) }; const ring = list(z[1], 300).map(pt).filter(Boolean); return ring.length > 2 ? { name, ring } : null; }).filter(Boolean),
-    checks: Object.fromEntries(list(o.C, 4).filter(c => Object.hasOwn(CHECKS, c[0])).map(([k, v]) => [k, Object.fromEntries(list(v, 40).filter(x => /^\d+$/.test(x[0]) && CHECKS[k][x[0]]).map(x => [x[0], str(x[1], 24)]))])),
-    readings: list(o.r, 300).filter(r => num(r[0], 0, 1e12) != null).map(r => ({ v: r[0], n: str(r[1], 60), t: str(r[2], 24) })),
-    orders: list(o.o, 100).map(x => ({ s: str(x[0], 60), x: str(x[1], 1000), t: str(x[2], 24) })), notes: str(o.n, 2000),
-    log: list(o.l, 500).map(l => ({ t: str(l[0], 24), x: str(l[1], 300) })), evacOut: o.e === 1, ...evacIn(o) } };
+  return { kind: o.k, id: o.i, at: num(o.t, 1.6e12, 4e12) || 0, grant: o.g === 1, grantTerm: num(o.gT, 0, 1e6) || 0, grantEvac: num(o.gE, 0, 1e6) || 0, miss, state };
 }
 // 依 QR 可掃描的長度逐步減少時間軸筆數；其餘內容不刪。
-export async function makeLink(S, kind, base, max = 1500) {
-  let url; for (const n of [12, 6, 3, 0]) { const data = await encode(pack(S, kind, n)); url = `${base}#h=${data}`; if (url.length <= max || !n || kind === 'rep') return { url, code: confirmCode(data), logs: Math.min(n, S.log.length), fits: url.length <= 2900 }; }
+// QR 愈密愈難掃，尤其在強光下。超過上限時先減少時間軸筆數，其餘內容不刪。
+export async function makeLink(S, kind, base, max = 880) {
+  let url, data;
+  for (const n of [12, 6, 3, 0]) {
+    data = await encode(pack(S, kind, n)); url = `${base}#h=${data}`;
+    if (url.length <= max || !n) break;
+  }
+  return { url, code: confirmCode(data), logs: Math.min(12, S.log.length), fits: url.length <= 2900, dense: url.length > max };
 }
