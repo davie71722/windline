@@ -2,6 +2,8 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync, readdirSync } from 'node:fs';
 import * as c from '../js/core.js'; import * as h from '../js/handoff.js'; import * as ev from '../js/evac.js'; import { VERSION } from '../js/content.js';
 const root = new URL('../', import.meta.url), read = f => readFileSync(new URL(f, root), 'utf8'), E = JSON.parse(read('data/erg.json'));
+import { ZH } from '../js/content.js';
+{ const m = new Map(ZH.map(z => [z[0], z])); for (const s of E.substances) { const z = m.get(s.un); if (z) { s.zh = z[1]; s.cas = z[2]; } } } // 與 app.js 一樣併入中文名
 const sub = u => E.substances.find(s => s.un === u), z = (u, o) => c.zoneFor(E, { substance: sub(u), size: 'large', time: 'night', ...o });
 const multi = Object.entries(Object.groupBy(E.table1, r => r.un)).filter(x => x[1].length > 1);
 test('28 個多列編號：未確認時一律不小於任何一列', () => {
@@ -40,4 +42,24 @@ test('衛生局尚未聯絡上時不宣稱已通報', () => { const S = { ...bas
 test('版本一致，離線快取涵蓋所有程式與資料', () => {
   const sw = read('sw.js'); assert.ok(sw.includes(`'windline-${VERSION}'`));
   for (const d of ['js', 'data', 'css']) for (const f of readdirSync(new URL(d + '/', root))) assert.ok(sw.includes(`'${d}/${f}'`), f);
+});
+
+// 第二輪自我檢查（隨機操作與損毀輸入）所列問題的回歸測試。
+import { ALIAS } from '../js/content.js';
+test('搜尋：全形、UN- 前綴、俗名、截斷提示', () => {
+  const f = q => c.search(E, q, 40, ALIAS).map(s => s.un);
+  for (const q of ['１０１７', 'UN-1017', 'un 1017', 'ＵＮ1017', '氯氣']) assert.ok(f(q).includes('1017'), q);
+  for (const [q, u] of Object.entries(ALIAS)) { assert.ok(sub(u), `別名 ${q} 指向不存在的 ${u}`); assert.ok(f(q).includes(u), `${q} 找不到 ${u}`); }
+  assert.ok(f('0335').includes('0335'), '前導零'); assert.ok(f('335').includes('0335'), '省略前導零');
+  const h = c.search(E, 'TIH', 40, ALIAS); assert.ok(h.total > h.length && h.length === 40);
+  for (const q of ['constructor', '__proto__', 'toString', 'valueOf']) assert.equal(c.search(E, q, 40, ALIAS).length, 0, q + ' 不可取到原型鏈屬性');
+  assert.equal(c.halfWidth('ＵＮ１０１７　Ａ'), 'UN1017 A');
+});
+test('醫院可收人數在合理範圍內不被交接改掉', () => {
+  const S = { id: 'abc123', log: [], people: [], pts: [], bureau: null, marks: [], zones: [], checks: {}, readings: [], orders: [], notes: '', hosp: [{ id: 'ty', name: '東元', cap: 9999, tel: '03-552-7000' }, { id: 'rc', name: '仁慈', cap: 0, tel: '' }] };
+  assert.deepEqual(h.unpack(h.pack(S, 'cmd', 0)).state.hosp, S.hosp);
+});
+test('ZWJ 表情符號不被濾掉，雙向控制字元仍被濾掉', () => {
+  const S = { id: 'abc123', log: [], people: [], pts: [], bureau: null, marks: [], zones: [], checks: {}, readings: [], orders: [], notes: '👨\u200d👩\u200d👧 a\u202eb\u200bc', hosp: [] };
+  assert.equal(h.unpack(h.pack(S, 'cmd', 0)).state.notes, '👨\u200d👩\u200d👧 abc');
 });

@@ -9,7 +9,7 @@ export const isFull = (S, h) => h.cap != null && assigned(S, h.id) >= h.cap;
 export const nextId = S => 'P-' + String(Math.max(0, ...S.pts.map(p => +p.id.slice(2) || 0)) + 1).padStart(3, '0');
 export const inHazard = (at, hz) => !at ? '' : hz.iso && pointIn(at, hz.iso) ? '初始隔離區' : hz.down && pointIn(at, hz.down) ? '下風防護區' : '';
 export function siteWarn(S, hz) {
-  const bad = S.marks.map(m => [m.name || MARKS[m.k][1], inHazard(m.at, hz)]).concat(HOSPITALS.map(h => [h.name, inHazard(h.at, hz)])).filter(x => x[1] && x[0]);
+  const bad = S.marks.filter(m => m.k !== 'detect').map(m => [m.name || MARKS[m.k][1], inHazard(m.at, hz)]).concat(HOSPITALS.map(h => [h.name, inHazard(h.at, hz)])).filter(x => x[1] && x[0]);
   return bad.length ? `<div class="warn"><b>位置在危害範圍內</b>${bad.map(x => `<br>${esc(x[0])}：${x[1]}`).join('')}<br>救護站、集結區請移往上風冷區；醫院請先確認能否收治。</div>` : '';
 }
 const tally = l => [...ORDER].map(k => [k, l.filter(p => p.t === k).length]).filter(x => x[1]).map(([k, n]) => `${TRIAGE[k][0]} ${n}`).join('、') || '無';
@@ -26,7 +26,7 @@ export function hospitalNotice(S, h, substance, time) {
 }
 function patient(S, p) {
   const T = TRIAGE[p.t], h = S.hosp.find(x => x.id === p.h);
-  return `<li class="pt" style="border-left-color:${T[2]}"><div class="row"><b class="mono">${esc(p.id)}</b><select aria-label="${esc(p.id)} 檢傷" data-pt="t" data-id="${esc(p.id)}">${[...ORDER].map(k => opt(k, `${TRIAGE[k][0]} ${TRIAGE[k][1]}`, k === p.t)).join('')}</select><button data-act="decon" data-id="${esc(p.id)}" aria-pressed="${p.d}">${p.d ? '已除污' : '未除污'}</button></div>` +
+  return `<li class="pt" style="border-left-color:${T[2]}"><div class="row"><b class="mono">${esc(p.id)}</b><select aria-label="${esc(p.id)} 檢傷" data-pt="t" data-id="${esc(p.id)}">${[...ORDER].map(k => opt(k, `${TRIAGE[k][0]} ${TRIAGE[k][1]}`, k === p.t)).join('')}</select><button data-act="decon" data-id="${esc(p.id)}" aria-pressed="${p.d}">${p.d ? '已除污' : '未除污'}</button><button data-act="delPt" data-id="${esc(p.id)}" aria-label="刪除 ${esc(p.id)}">刪</button></div>` +
     (p.out ? `<p>${esc(h?.name || '未指定')}${p.v ? `・車 ${esc(p.v)}` : ''}<br><span class="mute">${esc(p.out.slice(-8, -3))} 出發${p.in ? `・${esc(p.in.slice(-8, -3))} 抵達` : ''}</span></p><div class="row">${p.in ? '' : `<button class="main" data-act="arrive" data-id="${esc(p.id)}">已抵達</button>`}<button data-act="undo" data-id="${esc(p.id)}">更正</button></div>`
       : `<div class="row"><select class="grow" aria-label="${esc(p.id)} 醫院" data-pt="h" data-id="${esc(p.id)}">${opt('', '選擇醫院', !p.h)}${S.hosp.map(x => opt(x.id, x.name + (isFull(S, x) ? '（已達可收人數）' : ''), x.id === p.h)).join('')}</select><input class="car" aria-label="${esc(p.id)} 車號" placeholder="車號" maxlength="20" data-pt="v" data-id="${esc(p.id)}" value="${esc(p.v)}"><button class="main" data-act="depart" data-id="${esc(p.id)}">出發</button></div>`) + '</li>';
 }
@@ -35,8 +35,8 @@ function hospital(S, h, i, hz) {
   return `<li class="hosp"><div class="row"><b class="grow">${esc(h.name)}</b><span class="tag">${f ? '化災責任醫院' : S.bureau && !S.bureau.p ? '衛生局指定' : '待衛生局確認'}</span></div>
    <p class="mute">${f ? `${f.level}急救責任醫院・${S.at ? `直線 ${fmtDist(distance(f.at, S.at))}` : '未設事故點'}・` : ''}<a target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(f ? f.at.join(',') : h.name)}">導航</a>${h.tel ? `・${tel(h.tel)}` : ''}</p>
    ${w ? `<p class="warn">位於${w}，送醫前先確認能否收治。</p>` : ''}${isFull(S, h) ? '<p class="warn">已達可收人數，請通報衛生局。</p>' : ''}
-   <div class="two"><label>已指派 ${n} 人／可收<input type="number" min="0" inputmode="numeric" data-hosp="cap" data-i="${i}" value="${h.cap ?? ''}" placeholder="向醫院確認"></label><label>聯絡電話<input type="tel" maxlength="24" data-hosp="tel" data-i="${i}" value="${esc(h.tel)}"></label></div>
-   <button data-act="notice" data-i="${i}">複製醫院預報</button></li>`;
+   <div class="two"><label>已指派 ${n} 人／可收<input type="number" min="0" inputmode="numeric" data-hosp="cap" data-i="${i}" max="9999" value="${h.cap ?? ''}" placeholder="向醫院確認"></label><label>聯絡電話<input type="tel" maxlength="24" data-hosp="tel" data-i="${i}" value="${esc(h.tel)}"></label></div>
+   <div class="row"><button data-act="notice" data-i="${i}">複製醫院預報</button>${f ? '' : `<button data-del-hosp="${i}">移除</button>`}</div></li>`;
 }
 export function evacView(S, hz, note) {
   const act = S.pts.slice().sort((a, b) => !!a.in - !!b.in || !!a.out - !!b.out || ORDER.indexOf(a.t) - ORDER.indexOf(b.t)), over = S.hosp.filter(h => info(h) && isFull(S, h)), all = over.length === HOSPITALS.length;

@@ -60,14 +60,18 @@ export function casValid(s) {
   return sum % 10 === +m[3];
 }
 
-export function search(data, query, limit = 40) {
-  const q = query.trim().toLowerCase();
+// 全形轉半形，供搜尋與確認碼使用。
+export const halfWidth = s => String(s).replace(/[\uff01-\uff5e]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/\u3000/g, ' ');
+export function search(data, query, limit = 40, alias = {}) {
+  const q = halfWidth(query).trim().toLowerCase();
   if (!q) return [];
-  const un = q.replace(/^(un|na|id)\s*/, '');
+  const own = k => Object.hasOwn(alias, k) && typeof alias[k] === 'string' ? alias[k] : '';
+  const un = (own(query.trim()) || own(q.toUpperCase()) || q).replace(/^(un|na|id)[\s.\-:]*/, '');
   const g = /^(?:指引|guide|g)\s*(\d{3})(p?)$/.exec(q) || /^(1[1-7]\d)(p?)$/.exec(q);
   const score = s => {
     const zh = (s.zh || '').toLowerCase(), en = s.name.toLowerCase();
     if (/^\d{4}$/.test(un)) return s.un === un ? 100 : 0;
+    if (/^\d{1,3}$/.test(un) && s.un === un.padStart(4, '0')) return 100;
     if (g) return s.guide === g[1] && (!g[2] || s.p) ? 60 : 0;
     if (q === 'tih' || q === '吸入毒性') return s.tih ? 50 : 0;
     if (q === 'p' || q === '聚合') return s.p ? 50 : 0;
@@ -77,8 +81,9 @@ export function search(data, query, limit = 40) {
     if (zh.startsWith(q) || en.startsWith(q)) return 80;
     return zh.includes(q) || en.includes(q) ? 60 : 0;
   };
-  return data.substances.map(s => [score(s), s]).filter(x => x[0])
-    .sort((a, b) => b[0] - a[0] || !!b[1].zh - !!a[1].zh || a[1].un.localeCompare(b[1].un)).slice(0, limit).map(x => x[1]);
+  const all = data.substances.map(s => [score(s), s]).filter(x => x[0])
+    .sort((a, b) => b[0] - a[0] || !!b[1].zh - !!a[1].zh || a[1].un.localeCompare(b[1].un));
+  const out = all.slice(0, limit).map(x => x[1]); out.total = all.length; return out;
 }
 
 // 回傳 { iso, down, plus, basis, page, notes[] }；查不到就是 null，絕不以猜測值代替。

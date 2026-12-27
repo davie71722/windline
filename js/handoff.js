@@ -33,13 +33,13 @@ export function pack(S, kind, logs = 12) {
     r: S.readings.map(r => [r.v, r.n, r.t]), o: S.orders.map(o => [o.s, o.x, o.t]), n: S.notes, l: logs ? S.log.slice(-logs).map(l => [l.t, l.x]) : [], e: S.evacOut ? 1 : 0, ...evacPart(S) };
 }
 
-const str = (x, n = 120) => typeof x === 'string' ? x.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, '').slice(0, n) : '';
+const str = (x, n = 120) => typeof x === 'string' ? x.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b-\u200c\u200e-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, '').slice(0, n) : '';
 const num = (x, a, b) => typeof x === 'number' && Number.isFinite(x) && x >= a && x <= b ? x : null;
 const list = (x, n) => Array.isArray(x) ? x.filter(Array.isArray).slice(0, n) : [];
 const pt = x => Array.isArray(x) && num(x[0], -85, 85) != null && num(x[1], -180, 180) != null ? [x[0], x[1]] : null;
 const evacIn = o => ({
   pts: list(o.q, 500).map(q => ({ id: str(q[0], 12), t: Object.hasOwn(TRIAGE, q[1]) ? q[1] : 'Y', d: q[2] === 1, h: str(q[3], 40), v: str(q[4], 20), out: str(q[5], 24), in: str(q[6], 24) })).filter(p => p.id),
-  hosp: list(o.H, 30).map(h => ({ id: str(h[0], 40), name: str(h[1], 40), cap: num(h[2], 0, 9999), tel: str(h[3], 24).replace(/[^\d+#\- ]/g, '') })).filter(h => h.id && h.name),
+  hosp: list(o.H, 30).map(h => ({ id: str(h[0], 40), name: str(h[1], 40), cap: num(h[2], 0, 99999), tel: str(h[3], 24).replace(/[^\d+#\- ]/g, '') })).filter(h => h.id && h.name),
   bureau: o.b && typeof o.b === 'object' ? { t: str(o.b.t, 24), who: str(o.b.who, 40), x: str(o.b.x, 300), p: o.b.p === 1 ? 1 : 0 } : null,
 });
 export function unpack(o) {
